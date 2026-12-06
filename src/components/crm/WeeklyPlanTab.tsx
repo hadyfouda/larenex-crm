@@ -18,8 +18,9 @@ import {
   type WeeklyPlan,
 } from "@/lib/weekly-plan.service";
 import { Button } from "@/components/ui/button";
+import { PlanCalendar, weeklyRequired, type CalEntry } from "./PlanCalendar";
 import { toast } from "sonner";
-import { CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Loader2, MapPin, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, List, Loader2, MapPin, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 
 interface Props {
   role: StaffRole;
@@ -93,6 +94,40 @@ function DaysList({ plan, visited }: { plan: WeeklyPlan; visited: Set<string> })
   );
 }
 
+// ---------------------------------------------------------------- summary cards above the plan
+
+function StatCard({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border bg-card px-4 py-3">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="mt-1 flex flex-wrap items-center gap-2 text-2xl font-bold tracking-tight">{children}</div>
+    </div>
+  );
+}
+
+function PlanStats({ weekStart, status, entries, customers }: { weekStart: string; status: PlanStatus | null; entries: PlanEntry[]; customers: Customer[] }) {
+  const daysWorked = new Set(entries.map((e) => e.day)).size;
+  const required = weeklyRequired(customers);
+  const customersCovered = new Set(entries.map((e) => e.customer_id).filter(Boolean)).size;
+  return (
+    <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+      <StatCard label="Plan week">
+        <span className="text-xl">{weekLabel(weekStart)}</span>
+        {status ? <StatusPill status={status} /> : <span className="rounded-full border px-2 py-0.5 text-[10px] font-bold text-muted-foreground">Not started</span>}
+      </StatCard>
+      <StatCard label="Average visits per day">{daysWorked ? (entries.length / daysWorked).toFixed(1).replace(/\.0$/, "") : "0"}</StatCard>
+      <StatCard label="Working days">
+        {daysWorked}
+        <span className="text-xs font-semibold text-muted-foreground">{customersCovered} customers</span>
+      </StatCard>
+      <StatCard label="Planned / Required">
+        <span className={required && entries.length >= required ? "text-emerald-700" : ""}>{entries.length}</span>
+        <span className="text-muted-foreground">/ {required}</span>
+      </StatCard>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- Medical Rep: writes the plan
 
 interface Draft extends PlanEntry {
@@ -110,6 +145,7 @@ function RepEditor({
   bricks,
   editable,
   visited,
+  view,
   onChanged,
 }: {
   weekStart: string;
@@ -118,6 +154,7 @@ function RepEditor({
   bricks: string[];
   editable: boolean;
   visited: Set<string>;
+  view: "calendar" | "list";
   onChanged: () => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -183,7 +220,7 @@ function RepEditor({
         rows.map(({ key: _k, other: _o, ...e }) => e),
         submit
       );
-      toast.success(submit ? "Plan sent to your manager" : "Draft saved");
+      toast.success(submit ? "Plan submitted" : "Draft saved");
       onChanged();
     } catch (e: any) {
       toast.error(e?.message || "Could not save the plan");
@@ -196,6 +233,7 @@ function RepEditor({
   if (!editing) {
     return (
       <div className="space-y-3">
+        <PlanStats weekStart={weekStart} status={plan?.status ?? null} entries={plan?.entries || []} customers={customers} />
         {plan ? (
           <>
             <div className="flex flex-wrap items-center gap-2">
@@ -205,7 +243,18 @@ function RepEditor({
               )}
               {plan.status === "submitted" && <span className="text-xs text-muted-foreground">Your manager will review it.</span>}
             </div>
-            <DaysList plan={plan} visited={visited} />
+            {view === "calendar" ? (
+              <PlanCalendar
+                weekStart={weekStart}
+                entries={plan.entries.map((e, i) => ({ ...e, key: e.id || `r${i}` }))}
+                customers={customers}
+                bricks={brickChoices}
+                editable={false}
+                visited={visited}
+              />
+            ) : (
+              <DaysList plan={plan} visited={visited} />
+            )}
             {editable && (
               <div className="flex flex-wrap items-center gap-3 border-t pt-3">
                 <Button variant="outline" onClick={startEditing} className="font-bold">
@@ -224,8 +273,47 @@ function RepEditor({
     );
   }
 
+  const actions = (
+    <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
+      <span className="me-auto text-xs text-muted-foreground">
+        {rows.length} visit{rows.length === 1 ? "" : "s"} planned
+      </span>
+      <Button variant="outline" disabled={busy} onClick={() => void save(false)} className="font-bold">
+        Save Draft
+      </Button>
+      <Button disabled={busy} onClick={() => void save(true)} className="gap-1.5 bg-emerald-700 font-bold hover:bg-emerald-800">
+        {busy && <Loader2 className="size-4 animate-spin" />} Submit
+      </Button>
+    </div>
+  );
+
+  if (view === "calendar") {
+    return (
+      <div className="space-y-3">
+        <PlanStats weekStart={weekStart} status={plan?.status ?? null} entries={rows} customers={customers} />
+        {plan?.status === "returned" && (
+          <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
+            <div className="font-bold">Your manager returned this plan{plan.reviewed_by_name ? ` (${plan.reviewed_by_name})` : ""}</div>
+            {plan.review_note && <div className="mt-0.5">{plan.review_note}</div>}
+          </div>
+        )}
+        <PlanCalendar
+          weekStart={weekStart}
+          entries={rows}
+          customers={customers}
+          bricks={brickChoices}
+          editable
+          visited={visited}
+          onChange={(next: CalEntry[]) => setRows(next.map((e) => ({ ...e, other: !!e.other })))}
+        />
+        {actions}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
+      <PlanStats weekStart={weekStart} status={plan?.status ?? null} entries={rows} customers={customers} />
       {plan?.status === "returned" && (
         <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
           <div className="font-bold">Your manager returned this plan{plan.reviewed_by_name ? ` (${plan.reviewed_by_name})` : ""}</div>
@@ -325,22 +413,28 @@ function RepEditor({
           </div>
         );
       })}
-      <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-        <Button variant="outline" disabled={busy} onClick={() => void save(false)} className="font-bold">
-          Save draft
-        </Button>
-        <Button disabled={busy} onClick={() => void save(true)} className="gap-1.5 font-bold">
-          {busy && <Loader2 className="size-4 animate-spin" />} Send for approval
-        </Button>
-        <span className="text-xs text-muted-foreground">{rows.length} visit{rows.length === 1 ? "" : "s"} planned</span>
-      </div>
+      {actions}
     </div>
   );
 }
 
 // ---------------------------------------------------------------- managers: review the plans of their reps
 
-function TeamPlans({ plans, canReview, visited, onChanged }: { plans: WeeklyPlan[]; canReview: boolean; visited: Set<string>; onChanged: () => void }) {
+function TeamPlans({
+  plans,
+  canReview,
+  visited,
+  view,
+  customers,
+  onChanged,
+}: {
+  plans: WeeklyPlan[];
+  canReview: boolean;
+  visited: Set<string>;
+  view: "calendar" | "list";
+  customers: Customer[];
+  onChanged: () => void;
+}) {
   const [filter, setFilter] = useState<"all" | PlanStatus>("all");
   const [returning, setReturning] = useState<string | null>(null);
   const [note, setNote] = useState("");
@@ -395,7 +489,18 @@ function TeamPlans({ plans, canReview, visited, onChanged }: { plans: WeeklyPlan
             </div>
             <StatusPill status={p.status} />
           </div>
-          <DaysList plan={p} visited={visited} />
+          {view === "calendar" ? (
+            <PlanCalendar
+              weekStart={p.week_start}
+              entries={p.entries.map((e, i) => ({ ...e, key: e.id || `r${i}` }))}
+              customers={customers}
+              bricks={[]}
+              editable={false}
+              visited={visited}
+            />
+          ) : (
+            <DaysList plan={p} visited={visited} />
+          )}
           {p.status === "returned" && p.review_note && (
             <div className="text-xs text-rose-800">Note: {p.review_note}</div>
           )}
@@ -463,6 +568,21 @@ export function WeeklyPlanTab({ role, userId, customers, bricks }: Props) {
   const reviews = can(role, "review_weekly_plan");
   // someone who both plans and reviews (the Admin) switches between their own plan and the team's
   const [mode, setMode] = useState<"mine" | "team">(canWrite ? "mine" : "team");
+  const [view, setViewState] = useState<"calendar" | "list">(() => {
+    try {
+      return localStorage.getItem("larenex.planView") === "list" ? "list" : "calendar";
+    } catch {
+      return "calendar";
+    }
+  });
+  const setView = (v: "calendar" | "list") => {
+    setViewState(v);
+    try {
+      localStorage.setItem("larenex.planView", v);
+    } catch {
+      /* ignore */
+    }
+  };
   const writes = canWrite && mode === "mine";
   const myPlan = plans.find((p) => p.rep_id === userId) || null;
   const teamPlans = canWrite ? plans.filter((p) => p.rep_id !== userId) : plans;
@@ -492,8 +612,8 @@ export function WeeklyPlanTab({ role, userId, customers, bricks }: Props) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+        <div className="min-w-0">
           <h3 className="flex items-center gap-2 text-lg font-black tracking-tight">
             <CalendarDays className="size-5 text-brand" /> {writes ? "My Weekly Plan" : "Team Weekly Plans"}
           </h3>
@@ -508,6 +628,14 @@ export function WeeklyPlanTab({ role, userId, customers, bricks }: Props) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          <div className="mr-2 flex rounded-lg border p-0.5 text-xs font-bold">
+            <button type="button" className={`flex items-center gap-1 rounded-md px-3 py-1.5 cursor-pointer ${view === "calendar" ? "bg-primary text-primary-foreground" : "text-primary"}`} onClick={() => setView("calendar")}>
+              <CalendarDays className="size-3.5" /> Calendar
+            </button>
+            <button type="button" className={`flex items-center gap-1 rounded-md px-3 py-1.5 cursor-pointer ${view === "list" ? "bg-primary text-primary-foreground" : "text-primary"}`} onClick={() => setView("list")}>
+              <List className="size-3.5" /> List
+            </button>
+          </div>
           {canWrite && reviews && (
             <div className="mr-2 flex rounded-lg border p-0.5 text-xs font-bold">
               <button type="button" className={`rounded-md px-3 py-1.5 cursor-pointer ${mode === "team" ? "bg-primary text-primary-foreground" : ""}`} onClick={() => setMode("team")}>
@@ -518,6 +646,7 @@ export function WeeklyPlanTab({ role, userId, customers, bricks }: Props) {
               </button>
             </div>
           )}
+          <div className="flex items-center gap-1.5">
           <Button variant="outline" size="icon" className="size-9" onClick={() => setWeekStart((w) => addDays(w, -7))} aria-label="Previous week">
             <ChevronLeft className="size-4" />
           </Button>
@@ -528,6 +657,7 @@ export function WeeklyPlanTab({ role, userId, customers, bricks }: Props) {
           <Button variant="outline" size="icon" className="size-9" onClick={() => setWeekStart((w) => addDays(w, 7))} aria-label="Next week">
             <ChevronRight className="size-4" />
           </Button>
+          </div>
           {weekStart !== thisWeek && (
             <Button variant="ghost" size="sm" className="text-xs font-bold" onClick={() => setWeekStart(thisWeek)}>
               Today
@@ -550,10 +680,11 @@ export function WeeklyPlanTab({ role, userId, customers, bricks }: Props) {
           bricks={bricks}
           editable={editable}
           visited={visited}
+          view={view}
           onChanged={() => void load()}
         />
       ) : (
-        <TeamPlans plans={teamPlans} canReview={reviews} visited={visited} onChanged={() => void load()} />
+        <TeamPlans plans={teamPlans} canReview={reviews} visited={visited} view={view} customers={customers} onChanged={() => void load()} />
       )}
     </div>
   );
