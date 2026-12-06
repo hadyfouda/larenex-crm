@@ -8,18 +8,25 @@ import { weeklyPlanService, currentWeekStart, type WeeklyPlan } from "@/lib/week
 import type { Customer, Product, StaffLite, Visit } from "@/lib/crm.types";
 import { Stat } from "./CustomersTab";
 import { visitFlags } from "./VisitsTab";
+import { AchievementDonut } from "./AchievementDonut";
+import { quarterOf, salesService, totals, type SalesRow } from "@/lib/sales.service";
+import { todayCairo } from "@/lib/weekly-plan.service";
 
 interface Props {
   customers: Customer[];
   products: Product[];
   staff: StaffLite[];
+  showSales?: boolean;
+  salesScope?: string;
 }
 
 const dayKey = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date(iso));
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 
-export function OverviewTab({ customers, products, staff }: Props) {
+export function OverviewTab({ customers, products, staff, showSales, salesScope = "Your team" }: Props) {
   const [visits, setVisits] = useState<Visit[]>([]);
+  const [sales, setSales] = useState<SalesRow[]>([]);
+  const [salesAt, setSalesAt] = useState(new Date());
   const [plans, setPlans] = useState<WeeklyPlan[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -29,15 +36,22 @@ export function OverviewTab({ customers, products, staff }: Props) {
       const now = new Date();
       const from = new Date(now.getFullYear(), now.getMonth(), 1);
       const to = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-      const [v, p] = await Promise.all([visitService.list(from, to), weeklyPlanService.list(currentWeekStart())]);
+      const year = todayCairo().slice(0, 4);
+      const [v, p, s] = await Promise.all([
+        visitService.list(from, to),
+        weeklyPlanService.list(currentWeekStart()),
+        showSales ? salesService.list(`${year}-01-01`, `${year}-12-01`).catch(() => [] as SalesRow[]) : Promise.resolve([] as SalesRow[]),
+      ]);
       setVisits(v);
       setPlans(p);
+      setSales(s);
+      setSalesAt(new Date());
     } catch (e: any) {
       toast.error(e?.message || "Could not load the dashboard");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showSales]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -111,6 +125,21 @@ export function OverviewTab({ customers, products, staff }: Props) {
           <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
         </Button>
       </div>
+
+      {showSales && (() => {
+        const m = `${todayCairo().slice(0, 7)}-01`;
+        const y = m.slice(0, 4);
+        const [qa, qb] = quarterOf(m);
+        const mon = (x: string) => new Date(`${x}T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" });
+        const q = totals(sales.filter((r) => r.month >= qa && r.month <= qb));
+        const ytd = totals(sales);
+        return (
+          <div className="grid gap-3 md:grid-cols-2">
+            <AchievementDonut title="Current Quarter Achievement" subtitle={`${mon(qa)}–${mon(qb)} ${y} · ${salesScope}`} sales={q.sales_value} target={q.target_value} asOf={salesAt} />
+            <AchievementDonut title="YTD Achievement" subtitle={`Jan–Dec ${y} · ${salesScope}`} sales={ytd.sales_value} target={ytd.target_value} asOf={salesAt} />
+          </div>
+        );
+      })()}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Visits this month" value={visits.length} hint={`${k.fieldDays} field days · ${k.fieldDays ? (visits.length / k.fieldDays).toFixed(1) : 0} per day`} />

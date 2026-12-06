@@ -28,6 +28,8 @@ export type Capability =
   | "approve_activities"
   | "view_activities"
   | "view_kpis" // monthly KPIs against targets (reps see their own)
+  | "view_sales" // sales vs. target (reps see their own)
+  | "import_sales" // Admin: upload the monthly sales sheet
   | "export_reports";
 
 export const ROLE_CAPABILITIES: Record<StaffRole, readonly Capability[]> = {
@@ -35,6 +37,7 @@ export const ROLE_CAPABILITIES: Record<StaffRole, readonly Capability[]> = {
   Admin: [
     "manage_staff",
     "manage_setup",
+    "import_sales",
     "view_overview",
     "view_customers",
     "edit_customers",
@@ -51,6 +54,7 @@ export const ROLE_CAPABILITIES: Record<StaffRole, readonly Capability[]> = {
     "approve_activities",
     "view_activities",
     "view_kpis",
+    "view_sales",
     "export_reports",
   ],
   "Medical Rep": [
@@ -66,6 +70,7 @@ export const ROLE_CAPABILITIES: Record<StaffRole, readonly Capability[]> = {
     "request_activities",
     "view_activities",
     "view_kpis",
+    "view_sales",
     "export_reports",
   ],
   "District Manager": [
@@ -82,6 +87,7 @@ export const ROLE_CAPABILITIES: Record<StaffRole, readonly Capability[]> = {
     "approve_activities",
     "view_activities",
     "view_kpis",
+    "view_sales",
     "export_reports",
   ],
   "Line Sales Manager": [
@@ -96,10 +102,11 @@ export const ROLE_CAPABILITIES: Record<StaffRole, readonly Capability[]> = {
     "approve_activities",
     "view_activities",
     "view_kpis",
+    "view_sales",
     "export_reports",
   ],
-  "Product Manager": ["view_overview", "view_customers", "view_visits", "view_activities", "export_reports"],
-  "Business Unit": ["view_overview", "view_customers", "view_visits", "view_weekly_plans", "view_attendance", "view_activities", "view_kpis", "export_reports"],
+  "Product Manager": ["view_overview", "view_customers", "view_visits", "view_activities", "view_sales", "export_reports"],
+  "Business Unit": ["view_overview", "view_customers", "view_visits", "view_weekly_plans", "view_attendance", "view_activities", "view_kpis", "view_sales", "export_reports"],
 };
 
 export function isStaffRole(value: unknown): value is StaffRole {
