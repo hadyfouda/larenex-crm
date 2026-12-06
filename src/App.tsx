@@ -6,6 +6,7 @@ import {
   Briefcase,
   LifeBuoy,
   CalendarDays,
+  ClipboardList,
   LogOut,
   MapPin,
   Building2,
@@ -42,8 +43,9 @@ import { CompaniesTab } from "@/components/crm/CompaniesTab";
 import { KpiTab } from "@/components/crm/KpiTab";
 import { SalesTab } from "@/components/crm/SalesTab";
 import { VisitWidget } from "@/components/crm/VisitWidget";
+import { DailyReportTab } from "@/components/crm/DailyReportTab";
 
-type TabId = "overview" | "customers" | "plan" | "visits" | "attendance" | "activities" | "samples" | "kpis" | "sales" | "users" | "setup" | "companies";
+type TabId = "overview" | "customers" | "plan" | "daily" | "visits" | "attendance" | "activities" | "samples" | "kpis" | "sales" | "users" | "setup" | "companies";
 
 interface TabDef {
   id: TabId;
@@ -66,6 +68,14 @@ const TABS: TabDef[] = [
     icon: CalendarDays,
     label: (u) => (u.role === "Medical Rep" ? "My Weekly Plan" : "Weekly Plans"),
     hint: (u) => (u.role === "Medical Rep" ? "Who you will visit this week" : "Approve and follow reps' plans"),
+  },
+  {
+    id: "daily",
+    cap: "view_weekly_plans",
+    group: "Field work",
+    icon: ClipboardList,
+    label: (u) => (u.role === "Medical Rep" ? "My Daily Report" : "MR Daily Report"),
+    hint: () => "Planned, done and remaining today",
   },
   { id: "visits", cap: "view_visits", group: "Field work", icon: Stethoscope, label: () => "Visits", hint: () => "Call reports with GPS" },
   { id: "activities", cap: "view_activities", group: "Field work", icon: Megaphone, label: () => "Activities", hint: () => "Round tables, medical days…" },
@@ -410,6 +420,9 @@ function Workspace({ user }: { user: StaffUser }) {
             <CustomersTab customers={customers} products={products} bricks={workBricks} canEdit={can(role, "edit_customers")} canResetLocation={role === "Admin"} onGoSetup={() => selectTab("setup")} onChanged={() => void load()} />
           )}
           {activeTab === "plan" && <WeeklyPlanTab key={`${visitTick}-${adminFieldWork}`} role={role} userId={user.id} customers={customers} bricks={workBricks} canWrite={canDo("write_weekly_plan")} />}
+          {activeTab === "daily" && (
+            <DailyReportTab key={`${visitTick}-${adminFieldWork}`} userId={user.id} role={role} customers={customers} staff={staff} canTransfer={canDo("write_weekly_plan")} refreshKey={visitTick} />
+          )}
           {activeTab === "visits" && <VisitsTab customers={customers} products={products} staff={staff} refreshKey={visitTick} />}
           {activeTab === "attendance" && <AttendanceTab customers={customers} staff={staff} />}
           {activeTab === "activities" && (

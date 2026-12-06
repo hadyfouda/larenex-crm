@@ -7,6 +7,7 @@ import { distanceM, formatMinutes, mapsLink, visitMinutes, visitService } from "
 import { COACHING_LABEL, EXTRA_REASON_LABEL, OUTCOME_LABEL, type Customer, type Product, type StaffLite, type Visit } from "@/lib/crm.types";
 import { FAR_FROM_CUSTOMER_M } from "./VisitWidget";
 import { Stat } from "./CustomersTab";
+import { cairoDay } from "@/lib/kpi";
 import { hhmm, todayCairo, weekStartOf, weeklyPlanService, type PlanEntry } from "@/lib/weekly-plan.service";
 
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -142,9 +143,10 @@ export function VisitsTab({ customers, products, staff, refreshKey }: Props) {
   );
 
   const visitedEntries = new Set(visits.map((v) => v.plan_entry_id).filter(Boolean));
+  const visitedKeys = new Set(visits.filter((v) => v.customer_id).map((v) => `${v.user_id}|${v.customer_id}|${cairoDay(v.check_in_at)}`));
   const today = todayCairo();
   const notVisited = planned
-    .filter((e) => e.id && !visitedEntries.has(e.id) && (!who || e.rep_id === who))
+    .filter((e) => e.id && !visitedEntries.has(e.id) && !visitedKeys.has(`${e.rep_id}|${e.customer_id}|${e.day}`) && (!who || e.rep_id === who))
     .sort((x, y) => x.day.localeCompare(y.day) || (x.time_from || "").localeCompare(y.time_from || ""));
   const doneVisits = rows.filter((r) => r.v.check_out_at);
   const avgMin = doneVisits.length ? Math.round(doneVisits.reduce((s, r) => s + visitMinutes(r.v), 0) / doneVisits.length) : 0;

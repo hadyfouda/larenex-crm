@@ -17,7 +17,21 @@ export interface PlanEntry {
   time_from: string | null; // HH:MM:SS
   time_to: string | null;
   note: string | null;
+  /** set when the visit was moved from another day (MR Daily Report > Multiple Transfer) */
+  transferred_from?: string | null;
+  transfer_reason?: string | null;
 }
+
+export const TRANSFER_REASONS = [
+  "Customer not available",
+  "Clinic / pharmacy closed",
+  "Customer on vacation",
+  "Not enough time",
+  "Meeting / training",
+  "Sick leave / day off",
+  "Transport problem",
+  "Other",
+];
 
 export interface WeeklyPlan {
   id: string;
@@ -121,6 +135,12 @@ export const weeklyPlanService = {
     if (error) throw new Error(clean(error.message));
   },
 
+  /** Move planned visits that were not made to a new day and time, with a reason. */
+  async transfer(items: { entry_id: string; day: string; time_from?: string | null; reason: string }[]): Promise<number> {
+    const { data, error } = await need().rpc("lx_plan_transfer", { p_items: items });
+    if (error) throw new Error(clean(error.message));
+    return Number(data) || 0;
+  },
   async review(planId: string, decision: "approved" | "returned", note?: string): Promise<void> {
     const { error } = await need().rpc("lx_plan_review", { p_plan: planId, p_decision: decision, p_note: note || null });
     if (error) throw new Error(clean(error.message));
