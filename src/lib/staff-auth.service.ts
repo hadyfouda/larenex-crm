@@ -22,6 +22,10 @@ export interface StaffUser {
   assignedBricks: string[];
   /** True for accounts created by an Admin with a temporary password. */
   mustChangePassword: boolean;
+  /** The company this person works for (every row they see belongs to it). */
+  companyId: string;
+  /** Can add and disable companies (the Larenex owner). */
+  isPlatformAdmin: boolean;
 }
 
 export interface StaffRow {
@@ -82,7 +86,7 @@ class StaffAuthService {
     if (!supabase) return null;
     const { data, error } = await supabase
       .from("lx_staff")
-      .select("display_name, role, line, district, bricks, active, manager_id")
+      .select("display_name, role, line, district, bricks, active, manager_id, company_id")
       .eq("user_id", authUser.id)
       .maybeSingle();
     if (error || !data || !data.active || !isStaffRole(data.role)) return null;
@@ -92,8 +96,11 @@ class StaffAuthService {
       const { data: b } = await supabase.rpc("lx_scope_bricks");
       bricks = Array.isArray(b) ? (b as string[]) : bricks;
     }
+    const { data: platform } = await supabase.rpc("lx_is_platform_admin");
     return {
       id: authUser.id,
+      companyId: data.company_id,
+      isPlatformAdmin: platform === true,
       email: (authUser.email || "").toLowerCase(),
       displayName: data.display_name,
       role: data.role,
@@ -152,7 +159,7 @@ class StaffAuthService {
     const profile = await this.loadProfile(data.user);
     if (!profile) {
       await supabase.auth.signOut();
-      throw new Error("Your account is not registered in Larenex CRM, or it was deactivated. Please contact your Admin.");
+      throw new Error("Your account is not registered in Larenex CRM, or your account or company was deactivated. Please contact your Admin.");
     }
     this.setUser(profile);
     return profile;

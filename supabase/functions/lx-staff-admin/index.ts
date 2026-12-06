@@ -1,6 +1,8 @@
-// Larenex CRM: staff administration (Admin only).
-// Creates users, changes role / manager / bricks, disables access, resets passwords.
-// The caller's JWT is verified, then the caller must be an ACTIVE 'Admin' in public.lx_staff.
+// Larenex CRM: staff and company administration.
+// * A company Admin creates users in their own company, changes role / manager / bricks,
+//   disables access and resets passwords, only for staff of that same company.
+// * A platform admin (public.lx_platform_admins) also creates new companies with their first Admin.
+// The caller's JWT is verified first; the sign-in pool may be shared with other apps.
 //
 // Secrets: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
 // Optional: ALLOWED_ORIGINS (comma separated), ALLOWED_EMAIL_DOMAIN (e.g. "company.com").
@@ -68,21 +70,83 @@ Deno.serve(async (req: Request) => {
     const { data: caller, error: callerErr } = await admin.auth.getUser(token);
     if (callerErr || !caller?.user) return reply({ error: "Not signed in" }, 401);
 
-    const { data: me } = await admin.from("lx_staff").select("user_id, role, active").eq("user_id", caller.user.id).maybeSingle();
-    if (!me || !me.active || me.role !== "Admin") return reply({ error: "Only an Admin can manage staff accounts" }, 403);
+    const { data: me } = await admin
+      .from("lx_staff")
+      .select("user_id, role, active, company_id, lx_companies!inner(active)")
+      .eq("user_id", caller.user.id)
+      .maybeSingle();
+    const { data: platformRow } = await admin.from("lx_platform_admins").select("user_id").eq("user_id", caller.user.id).maybeSingle();
+    const isPlatformAdmin = !!platformRow;
+    // deno-lint-ignore no-explicit-any
+    const companyActive = !!(me as any)?.lx_companies?.active;
+    const isCompanyAdmin = !!me && me.active && companyActive && me.role === "Admin";
 
     const body = await req.json().catch(() => ({}));
     const action = body?.action;
+
+    // 2a) New company with its first Admin (platform admin only)
+    if (action === "create_company") {
+      if (!isPlatformAdmin) return reply({ error: "Only the platform admin can add companies" }, 403);
+      const companyName = str(body.company_name);
+      const email = str(body.email, 200)?.toLowerCase() ?? "";
+      const displayName = str(body.display_name);
+      if (!companyName) return reply({ error: "Company name is required" }, 400);
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return reply({ error: "Enter a valid email for the company Admin" }, 400);
+      if (!displayName) return reply({ error: "The Admin's name is required" }, 400);
+
+      const { data: company, error: cErr } = await admin
+        .from("lx_companies")
+        .insert({ name: companyName, created_by: caller.user.id })
+        .select("id")
+        .single();
+      if (cErr || !company) return reply({ error: cErr?.message ?? "Could not create the company" }, 500);
+
+      const temp = tempPassword();
+      const { data, error } = await admin.auth.admin.createUser({
+        email,
+        password: temp,
+        email_confirm: true,
+        user_metadata: { must_change_password: true, full_name: displayName },
+      });
+      if (error || !data?.user) {
+        await admin.from("lx_companies").delete().eq("id", company.id);
+        const exists = /already|registered|exists/i.test(error?.message ?? "");
+        return reply({ error: exists ? "This email already has an account" : error?.message ?? "Could not create the account" }, exists ? 409 : 500);
+      }
+      const { error: insErr } = await admin.from("lx_staff").insert({
+        user_id: data.user.id,
+        company_id: company.id,
+        email,
+        display_name: displayName,
+        role: "Admin",
+        created_by: caller.user.id,
+      });
+      if (insErr) {
+        await admin.auth.admin.deleteUser(data.user.id);
+        await admin.from("lx_companies").delete().eq("id", company.id);
+        return reply({ error: insErr.message }, 500);
+      }
+      return reply({ ok: true, company_id: company.id, user_id: data.user.id, temp_password: temp });
+    }
+
+    // 2b) Everything else: a company Admin, for their own company only
+    if (!isCompanyAdmin || !me) return reply({ error: "Only an Admin can manage staff accounts" }, 403);
+    const companyId: string = me.company_id;
+
+    // the target must be staff of the caller's company
+    const inMyCompany = async (userId: string): Promise<boolean> => {
+      const { data } = await admin.from("lx_staff").select("company_id").eq("user_id", userId).maybeSingle();
+      return !!data && data.company_id === companyId;
+    };
 
     // a manager must be an active District Manager / Line Sales Manager / Admin
     const checkManager = async (managerId: unknown, userId?: string): Promise<string | null | false> => {
       if (managerId === null || managerId === "" || managerId === undefined) return null;
       if (typeof managerId !== "string" || !UUID.test(managerId) || managerId === userId) return false;
-      const { data } = await admin.from("lx_staff").select("role, active").eq("user_id", managerId).maybeSingle();
-      return data && data.active && MANAGER_ROLES.includes(data.role) ? managerId : false;
+      const { data } = await admin.from("lx_staff").select("role, active, company_id").eq("user_id", managerId).maybeSingle();
+      return data && data.active && data.company_id === companyId && MANAGER_ROLES.includes(data.role) ? managerId : false;
     };
 
-    // 2) Actions
     if (action === "create") {
       const email = str(body.email, 200)?.toLowerCase() ?? "";
       const displayName = str(body.display_name);
@@ -111,6 +175,7 @@ Deno.serve(async (req: Request) => {
 
       const { error: insErr } = await admin.from("lx_staff").insert({
         user_id: userId,
+        company_id: companyId,
         email,
         display_name: displayName,
         role,
@@ -130,6 +195,7 @@ Deno.serve(async (req: Request) => {
     if (action === "update") {
       const userId = str(body.user_id, 64);
       if (!userId || !UUID.test(userId)) return reply({ error: "user_id is required" }, 400);
+      if (!(await inMyCompany(userId))) return reply({ error: "User not found" }, 404);
       const patch: Record<string, unknown> = {};
       if (body.display_name !== undefined) {
         const v = str(body.display_name);
@@ -156,7 +222,7 @@ Deno.serve(async (req: Request) => {
       if (body.active !== undefined) patch.active = body.active === true;
       if (Object.keys(patch).length === 0) return reply({ error: "Nothing to update" }, 400);
 
-      const { data, error } = await admin.from("lx_staff").update(patch).eq("user_id", userId).select("user_id");
+      const { data, error } = await admin.from("lx_staff").update(patch).eq("user_id", userId).eq("company_id", companyId).select("user_id");
       if (error) return reply({ error: error.message }, error.message.includes("last active Admin") ? 409 : 500);
       if (!data || data.length === 0) return reply({ error: "User not found" }, 404);
       return reply({ ok: true });
@@ -165,9 +231,8 @@ Deno.serve(async (req: Request) => {
     if (action === "reset_password") {
       const userId = str(body.user_id, 64);
       if (!userId || !UUID.test(userId)) return reply({ error: "user_id is required" }, 400);
-      // The sign-in pool may be shared with other apps: only Larenex staff accounts can be reset here.
-      const { data: staffRow } = await admin.from("lx_staff").select("user_id").eq("user_id", userId).maybeSingle();
-      if (!staffRow) return reply({ error: "User not found" }, 404);
+      // The sign-in pool may be shared with other apps: only this company's staff can be reset here.
+      if (!(await inMyCompany(userId))) return reply({ error: "User not found" }, 404);
       const { data: target, error: getErr } = await admin.auth.admin.getUserById(userId);
       if (getErr || !target?.user) return reply({ error: "User not found" }, 404);
       const temp = tempPassword();

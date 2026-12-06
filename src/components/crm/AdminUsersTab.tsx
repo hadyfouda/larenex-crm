@@ -34,7 +34,7 @@ const EMPTY_FORM: FormState = { email: "", displayName: "", role: "Medical Rep",
 const selectClass =
   "w-full h-10 rounded-md border bg-background px-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary/40";
 
-async function callAdmin(payload: Record<string, unknown>): Promise<any> {
+export async function callAdmin(payload: Record<string, unknown>): Promise<any> {
   if (!supabase) throw new Error("Service unavailable");
   const { data, error } = await supabase.functions.invoke("lx-staff-admin", { body: payload });
   if (error) {

@@ -81,12 +81,12 @@ export const setupService = {
     fail(error);
   },
 
-  async companyName(): Promise<string | null> {
-    const { data } = await need().from("lx_settings").select("company_name").maybeSingle();
-    return (data as any)?.company_name || null;
+  async companyName(companyId: string): Promise<string | null> {
+    const { data } = await need().from("lx_companies").select("name").eq("id", companyId).maybeSingle();
+    return (data as any)?.name || null;
   },
   async saveCompanyName(name: string): Promise<void> {
-    const { error } = await need().from("lx_settings").update({ company_name: name, updated_at: new Date().toISOString() }).eq("id", true);
+    const { error } = await need().rpc("lx_company_rename", { p_name: name });
     fail(error);
   },
 

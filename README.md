@@ -3,13 +3,24 @@
 Field force CRM for pharmaceutical companies: medical reps, managers and the hierarchy between them,
 customers (doctors, pharmacies, hospitals), weekly plans, GPS visits with call reports, samples and field activities.
 
+One installation serves many companies. Every row belongs to a company, and Row Level Security
+keeps each company's staff, customers, plans and visits invisible to every other company.
+
 Built with React 19, Vite, Tailwind, Supabase (Auth, Postgres with Row Level Security, Edge Functions) and Capacitor for Android.
+
+## Companies
+
+- The **platform admin** (the Larenex owner, listed in `lx_platform_admins`) sees a **Companies** screen:
+  add a company with its first Admin (a temporary password is shown once), and disable or enable a company.
+  The platform admin sees only the list and counts, never another company's data.
+- A disabled company's staff can no longer sign in or read anything.
+- Each company's Admin manages only their own company: users, hierarchy, bricks, products and the company name.
 
 ## Roles
 
 | Role | What they do |
 | --- | --- |
-| Admin | Users and hierarchy, products, bricks, samples, company settings. Sees everything. |
+| Admin | Users and hierarchy, products, bricks, samples, company settings. Sees everything in their company. |
 | Medical Rep | Customers in their bricks, weekly plan, GPS visits with call reports, samples in hand, activity requests. |
 | District Manager | Approves reps' plans and activities, sees team visits and field days, can join double visits. |
 | Line Sales Manager | Leads District Managers and their teams (everyone below them). |
@@ -29,6 +40,7 @@ Reps have bricks; a manager works in the bricks of their whole team.
 - **Activities**: round tables, medical days, pharmacy days, conferences, lectures. Rep requests, manager approves, outcome is reported.
 - **Samples**: Admin issues samples to reps; reps hand them out at the end of a visit; balance per rep and product.
 - **Users & Hierarchy**, **Setup** (company name, products, bricks with Excel import).
+- **Companies** (platform admin only).
 
 ## Set up
 
@@ -36,18 +48,22 @@ Reps have bricks; a manager works in the bricks of their whole team.
 2. Run `supabase/migrations/20261206000000_larenex_init.sql` (Supabase SQL editor, or `supabase db push`).
 3. Deploy the staff admin function: `supabase functions deploy lx-staff-admin`.
    Optional secrets: `ALLOWED_ORIGINS` (comma separated site URLs), `ALLOWED_EMAIL_DOMAIN` (e.g. `company.com`).
-4. Create the first Admin: add a user in Supabase Dashboard → Authentication → Users, then run:
+4. Create your own company and make yourself platform admin: add a user in Supabase Dashboard →
+   Authentication → Users, then run:
    ```sql
-   insert into public.lx_staff (user_id, email, display_name, role)
-   select id, email, 'Your Name', 'Admin' from auth.users where email = 'you@company.com';
+   with c as (insert into public.lx_companies (name) values ('Your Company') returning id)
+   insert into public.lx_staff (user_id, company_id, email, display_name, role)
+   select u.id, c.id, u.email, 'Your Name', 'Admin' from auth.users u, c where u.email = 'you@company.com';
+   insert into public.lx_platform_admins (user_id) select id from auth.users where email = 'you@company.com';
    ```
+   Every other company is then added from the **Companies** screen.
 5. Copy `.env.example` to `.env.local` and fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
 6. Run it:
    ```bash
    npm install
    npm run dev
    ```
-7. Sign in as the Admin, then in **Setup** add bricks and products, and in **Users & Hierarchy** add managers first, then reps.
+7. Sign in, then in **Setup** add bricks and products, and in **Users & Hierarchy** add managers first, then reps.
 
 ## Android
 

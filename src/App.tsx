@@ -5,6 +5,7 @@ import {
   CalendarDays,
   LogOut,
   MapPin,
+  Building2,
   Megaphone,
   Menu,
   Package,
@@ -32,9 +33,10 @@ import { SamplesTab } from "@/components/crm/SamplesTab";
 import { ActivitiesTab } from "@/components/crm/ActivitiesTab";
 import { AdminUsersTab } from "@/components/crm/AdminUsersTab";
 import { SetupTab } from "@/components/crm/SetupTab";
+import { CompaniesTab } from "@/components/crm/CompaniesTab";
 import { VisitWidget } from "@/components/crm/VisitWidget";
 
-type TabId = "overview" | "customers" | "plan" | "visits" | "attendance" | "activities" | "samples" | "users" | "setup";
+type TabId = "overview" | "customers" | "plan" | "visits" | "attendance" | "activities" | "samples" | "users" | "setup" | "companies";
 
 interface TabDef {
   id: TabId;
@@ -43,6 +45,8 @@ interface TabDef {
   icon: SidebarItem["icon"];
   label: (u: StaffUser) => string;
   hint: (u: StaffUser) => string;
+  /** only for the platform admin (the Larenex owner) */
+  platform?: true;
 }
 
 const TABS: TabDef[] = [
@@ -62,6 +66,7 @@ const TABS: TabDef[] = [
   { id: "attendance", cap: "view_attendance", group: "Team", icon: MapPin, label: () => "Field Days", hint: () => "First in, last out, GPS flags" },
   { id: "users", cap: "manage_staff", group: "Administration", icon: ShieldCheck, label: () => "Users & Hierarchy", hint: () => "Accounts, managers, bricks" },
   { id: "setup", cap: "manage_setup", group: "Administration", icon: Settings2, label: () => "Setup", hint: () => "Company, products, bricks" },
+  { id: "companies", cap: "manage_staff", platform: true, group: "Larenex", icon: Building2, label: () => "Companies", hint: () => "Companies using Larenex" },
 ];
 
 const SIDEBAR_KEY = "larenex.sidebarHidden";
@@ -125,7 +130,7 @@ function Workspace({ user }: { user: StaffUser }) {
     }
   });
 
-  const tabs = useMemo(() => TABS.filter((t) => can(role, t.cap)), [role]);
+  const tabs = useMemo(() => TABS.filter((t) => (t.platform ? user.isPlatformAdmin : can(role, t.cap))), [role, user.isPlatformAdmin]);
   const [tab, setTab] = useState<TabId>(() => {
     try {
       // deep link: ?tab=visits
@@ -144,7 +149,7 @@ function Workspace({ user }: { user: StaffUser }) {
         setupService.products(),
         setupService.bricks(),
         setupService.staff(),
-        setupService.companyName(),
+        setupService.companyName(user.companyId),
       ]);
       setCustomers(c);
       setProducts(p);
@@ -286,6 +291,7 @@ function Workspace({ user }: { user: StaffUser }) {
           )}
           {activeTab === "samples" && <SamplesTab userId={user.id} canManage={can(role, "manage_samples")} products={products} staff={staff} customers={customers} />}
           {activeTab === "users" && <AdminUsersTab currentUserId={user.id} bricks={bricks} />}
+          {activeTab === "companies" && <CompaniesTab currentCompanyId={user.companyId} />}
           {activeTab === "setup" && <SetupTab bricks={bricks} products={products} companyName={companyName} onChanged={() => void load()} />}
         </main>
       </div>
