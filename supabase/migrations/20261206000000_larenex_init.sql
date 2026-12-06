@@ -510,5 +510,17 @@ create trigger lx_brick_renamed after update of name on public.lx_bricks for eac
 
 -- ---------------------------------------------------------------- grants
 
-revoke execute on all functions in schema public from public, anon;
-grant execute on all functions in schema public to authenticated;
+-- Only Larenex (lx_) functions are touched, so this is safe in a database
+-- that also holds other apps' tables and functions.
+do $$
+declare f record;
+begin
+  for f in
+    select p.oid::regprocedure as sig
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.proname like 'lx\_%'
+  loop
+    execute format('revoke execute on function %s from public, anon', f.sig);
+    execute format('grant execute on function %s to authenticated', f.sig);
+  end loop;
+end $$;
