@@ -42,6 +42,25 @@ export function SetupTab({ companyId, bricks, products, lines, companyName, comp
   const [busy, setBusy] = useState(false);
   const [brickQ, setBrickQ] = useState("");
 
+  const removeProduct = async (p: Product) => {
+    if (!window.confirm(`Delete product "${p.name}"? This cannot be undone.`)) return;
+    try {
+      const res = await setupService.deleteProduct(p.id);
+      if (res === "deleted") {
+        toast.success("Product deleted");
+        onChanged();
+        return;
+      }
+      toast.error(`"${p.name}" is used in visits, samples or sales targets, so it can't be deleted.`, {
+        duration: 10000,
+        action: p.active
+          ? { label: "Make inactive", onClick: () => void run(() => setupService.saveProduct({ ...p, active: false }), "Product made inactive") }
+          : undefined,
+      });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not delete the product");
+    }
+  };
   const run = async (fn: () => Promise<void>, ok: string) => {
     setBusy(true);
     try {
@@ -277,6 +296,9 @@ export function SetupTab({ companyId, bricks, products, lines, companyName, comp
                   <td className="p-2.5 text-right">
                     <Button variant="ghost" size="sm" className="h-7 px-2" onClick={() => setProduct({ ...p })}>
                       <Pencil className="size-3.5" />
+                    </Button>
+                    <Button variant="ghost" size="sm" className="h-7 px-2 text-destructive" title="Delete product" onClick={() => void removeProduct(p)}>
+                      <Trash2 className="size-3.5" />
                     </Button>
                   </td>
                 </tr>

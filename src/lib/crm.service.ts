@@ -92,6 +92,18 @@ export const setupService = {
     fail(error);
   },
 
+  /** Deletes a product that nothing uses yet. Returns "in_use" (and changes nothing) when visits, samples or sales targets refer to it. */
+  async deleteProduct(id: string): Promise<"deleted" | "in_use"> {
+    const sb = need();
+    // visits keep discussed products in a uuid[] with no foreign key, so check it first
+    const { count } = await sb.from("lx_visits").select("id", { count: "exact", head: true }).contains("products", [id]);
+    if (count) return "in_use";
+    const { error } = await sb.from("lx_products").delete().eq("id", id);
+    if (error && (error.code === "23503" || error.message?.includes("foreign key"))) return "in_use";
+    fail(error);
+    return "deleted";
+  },
+
   async company(companyId: string): Promise<{ name: string; admin_field_work: boolean; min_visit_products: number; logo: string | null } | null> {
     const { data } = await need().from("lx_companies").select("name, admin_field_work, min_visit_products, logo").eq("id", companyId).maybeSingle();
     return data
