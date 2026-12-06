@@ -47,8 +47,11 @@ export interface Customer {
   brick: string;
   address: string;
   phone: string;
+  /** Saved location: set by the first good GPS visit; only an Admin can change or clear it. */
   lat: number | null;
   lng: number | null;
+  location_set_at?: string | null;
+  location_accuracy_m?: number | null;
   monthly_target: number;
   notes: string;
   active: boolean;
@@ -102,6 +105,10 @@ export interface Visit {
   feedback: string | null;
   next_step: string | null;
   outcome: VisitOutcome | null;
+  /** Metres between check-in and the customer's saved location (null: no GPS or no saved location yet). */
+  distance_m?: number | null;
+  /** This visit saved the customer's location (first good GPS visit). */
+  set_location?: boolean;
 }
 
 export type SampleReason = "issued" | "given" | "returned" | "correction";

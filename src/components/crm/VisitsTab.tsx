@@ -25,15 +25,30 @@ export function periodRange(p: Period): { from: Date; to: Date } {
 
 export const PERIOD_LABEL: Record<Period, string> = { today: "Today", week: "This week", month: "This month", last30: "Last 30 days" };
 
+/** Metres between the check-in and the customer's saved location (stored by the server at check-in). */
+export function visitDistance(v: Visit, customer?: Customer): number | null {
+  if (v.distance_m !== null && v.distance_m !== undefined) return v.distance_m;
+  // visits recorded before distances were stored
+  if (customer && customer.lat !== null && customer.lng !== null && v.check_in_lat !== null && v.check_in_lng !== null) {
+    return distanceM(v.check_in_lat, v.check_in_lng, customer.lat, customer.lng);
+  }
+  return null;
+}
+
+/** Short GPS note for a visit: location saved, or distance from the saved location. */
+export function distanceLabel(v: Visit, customer?: Customer): string | null {
+  if (v.set_location) return "Location saved (first visit)";
+  const d = visitDistance(v, customer);
+  return d === null ? null : `${d} m from saved location`;
+}
+
 /** GPS problems of a visit, in words. */
 export function visitFlags(v: Visit, customer?: Customer): string[] {
   const f: string[] = [];
   if (v.check_in_lat === null) f.push("No GPS at check-in");
   if (v.check_out_at && v.check_out_lat === null) f.push("No GPS at check-out");
-  if (customer && customer.lat !== null && customer.lng !== null && v.check_in_lat !== null && v.check_in_lng !== null) {
-    const d = distanceM(v.check_in_lat, v.check_in_lng, customer.lat, customer.lng);
-    if (d > FAR_FROM_CUSTOMER_M) f.push(`${d} m from customer`);
-  }
+  const d = visitDistance(v, customer);
+  if (d !== null && d > FAR_FROM_CUSTOMER_M) f.push(`${d} m from customer's location`);
   if (!v.check_out_at && Date.now() - Date.parse(v.check_in_at) > 4 * 3_600_000) f.push("Not checked out");
   if (v.check_out_at && visitMinutes(v) < 3) f.push("Under 3 minutes");
   return f;
@@ -122,6 +137,8 @@ export function VisitsTab({ customers, products, staff, refreshKey }: Props) {
       Feedback: v.feedback || "",
       "Next step": v.next_step || "",
       "Double visit with": staffName(v.joint_with),
+      "Distance from saved location (m)": v.set_location ? 0 : visitDistance(v, v.customer_id ? custById.get(v.customer_id) : undefined) ?? "",
+      "Saved the customer's location": v.set_location ? "Yes" : "",
       "GPS flags": flags.join("; "),
       "Check-in map": mapsLink(v.check_in_lat, v.check_in_lng) || "",
     }));
@@ -208,6 +225,10 @@ export function VisitsTab({ customers, products, staff, refreshKey }: Props) {
                 <td className="p-2.5 font-mono">{formatMinutes(visitMinutes(v))}</td>
                 <td className="p-2.5">{v.outcome ? OUTCOME_LABEL[v.outcome] : "—"}</td>
                 <td className="p-2.5">
+                  {(() => {
+                    const label = distanceLabel(v, v.customer_id ? custById.get(v.customer_id) : undefined);
+                    return label ? <div className={`mb-0.5 text-[10px] ${v.set_location ? "font-semibold text-primary" : "text-muted-foreground"}`}>{label}</div> : null;
+                  })()}
                   {flags.length ? (
                     <span className="flex items-center gap-1 text-[10px] font-semibold text-amber-700" title={flags.join("\n")}>
                       <AlertTriangle className="size-3" /> {flags[0]}
@@ -231,6 +252,11 @@ export function VisitsTab({ customers, products, staff, refreshKey }: Props) {
               {open.staff_name} · {new Date(open.check_in_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} · {formatMinutes(visitMinutes(open))}
             </div>
             <div className="space-y-2">
+              {distanceLabel(open, open.customer_id ? custById.get(open.customer_id) : undefined) && (
+                <div>
+                  <b>GPS:</b> {distanceLabel(open, open.customer_id ? custById.get(open.customer_id) : undefined)}
+                </div>
+              )}
               {open.outcome && (
                 <div>
                   <b>Outcome:</b> {OUTCOME_LABEL[open.outcome]}

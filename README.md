@@ -35,7 +35,7 @@ Reps have bricks; a manager works in the bricks of their whole team.
 - **Overview**: visits this month, coverage against each customer's monthly target, class A coverage, plan done this week, products discussed, team table.
 - **Customers**: doctors / pharmacies / hospitals with class A/B/C and visits-per-month target, coverage this month, last visits, Excel export.
 - **Weekly Plan**: the rep plans customers per day and sends it to their manager, who approves or returns it. Visits are matched to the plan (plan vs. actual).
-- **Visits**: GPS check-in at the customer, then check-out with outcome, products discussed (ours and competitors), samples given, feedback and next step. Flags: no GPS, far from the customer's saved location, not checked out, under 3 minutes.
+- **Visits**: GPS check-in at the customer, then check-out with outcome, products discussed (ours and competitors), samples given, feedback and next step. The first visit with good GPS (±100 m or better) saves the customer's location; every later visit records its distance from it (only an Admin can clear a saved location). Flags: no GPS, more than 300 m from the saved location, not checked out, under 3 minutes.
 - **Field Days**: per person per day, first check-in, last check-out, number of visits, time in visits, GPS flags.
 - **Activities**: round tables, medical days, pharmacy days, conferences, lectures. Rep requests, manager approves, outcome is reported.
 - **Samples**: Admin issues samples to reps; reps hand them out at the end of a visit; balance per rep and product.

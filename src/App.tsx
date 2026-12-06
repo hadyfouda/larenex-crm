@@ -273,7 +273,7 @@ function Workspace({ user }: { user: StaffUser }) {
           {!activeTab && <div className="py-16 text-center text-sm text-muted-foreground">Your role has no screens yet. Contact your Admin.</div>}
           {activeTab === "overview" && <OverviewTab key={visitTick} customers={customers} products={products} staff={staff} />}
           {activeTab === "customers" && (
-            <CustomersTab customers={customers} products={products} bricks={workBricks} canEdit={can(role, "edit_customers")} onChanged={() => void load()} />
+            <CustomersTab customers={customers} products={products} bricks={workBricks} canEdit={can(role, "edit_customers")} canResetLocation={role === "Admin"} onChanged={() => void load()} />
           )}
           {activeTab === "plan" && <WeeklyPlanTab key={visitTick} role={role} customers={customers} bricks={user.assignedBricks} />}
           {activeTab === "visits" && <VisitsTab customers={customers} products={products} staff={staff} refreshKey={visitTick} />}

@@ -26,6 +26,8 @@ interface Props {
   /** bricks the person may add customers to */
   bricks: string[];
   canEdit: boolean;
+  /** Admin only: clear a saved GPS location so the next visit saves it again */
+  canResetLocation?: boolean;
   onChanged: () => void;
 }
 
@@ -43,7 +45,7 @@ const CLASS_STYLE: Record<CustomerClass, string> = {
   C: "bg-slate-100 text-slate-700",
 };
 
-export function CustomersTab({ customers, products, bricks, canEdit, onChanged }: Props) {
+export function CustomersTab({ customers, products, bricks, canEdit, canResetLocation = false, onChanged }: Props) {
   const [q, setQ] = useState("");
   const [type, setType] = useState<"" | CustomerType>("");
   const [cls, setCls] = useState<"" | CustomerClass>("");
@@ -350,12 +352,18 @@ export function CustomersTab({ customers, products, bricks, canEdit, onChanged }
                   <input type="checkbox" checked={draft.active !== false} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> Active customer
                 </label>
               )}
-              {draft.id && draft.lat !== null && draft.lat !== undefined && (
-                <div className="col-span-2 flex items-center justify-between rounded-lg bg-muted/50 p-2 text-[11px]">
-                  <span>Saved GPS location from the first visit.</span>
-                  <button type="button" className="font-bold text-rose-600 cursor-pointer" onClick={() => setDraft({ ...draft, lat: null, lng: null })}>
-                    Clear (re-capture on next visit)
-                  </button>
+              {draft.id && (
+                <div className="col-span-2 flex items-center justify-between gap-2 rounded-lg bg-muted/50 p-2 text-[11px]">
+                  <span>
+                    {draft.lat !== null && draft.lat !== undefined
+                      ? `GPS location saved${draft.location_set_at ? ` on ${new Date(draft.location_set_at).toLocaleDateString("en-GB")}` : ""}. Every visit is measured against it.`
+                      : "No GPS location yet: the first visit with good GPS saves it."}
+                  </span>
+                  {canResetLocation && draft.lat !== null && draft.lat !== undefined && (
+                    <button type="button" className="shrink-0 font-bold text-rose-600 cursor-pointer" onClick={() => setDraft({ ...draft, lat: null, lng: null })}>
+                      Clear (next visit saves it again)
+                    </button>
+                  )}
                 </div>
               )}
             </div>

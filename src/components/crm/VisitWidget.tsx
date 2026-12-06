@@ -2,8 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { Customer, Product, StaffLite, Visit, VisitOutcome } from "@/lib/crm.types";
 import { OUTCOME_LABEL } from "@/lib/crm.types";
 import {
-  customerService,
-  distanceM,
   formatMinutes,
   getCurrentPosition,
   sampleBalances,
@@ -139,13 +137,14 @@ export function VisitWidget({ userId, isRep, customers, products, staff, manager
       // link to today's plan automatically when the customer is planned today
       const planned = planEntryId || todayPlan.find((e) => e.customer_id === cust?.id)?.id || null;
       const v = await visitService.start({ customerId: cust?.id, placeName, fix, planEntryId: planned, jointWith: jointWith || null });
+      // the server saves the customer's location on the first good GPS visit and measures every later visit against it
       if (cust && fix) {
-        if (cust.lat !== null && cust.lng !== null) {
-          const d = distanceM(fix.lat, fix.lng, cust.lat, cust.lng);
-          if (d > FAR_FROM_CUSTOMER_M) toast.warning(`You are about ${d} m from ${cust.name}'s saved location. The visit is flagged.`);
-        } else {
-          // first GPS visit: remember where this customer is
-          await customerService.save({ ...cust, lat: fix.lat, lng: fix.lng }).catch(() => undefined);
+        if (v.set_location) {
+          toast.info(`${cust.name}'s location is now saved from this visit. Next visits are measured against it.`);
+        } else if (v.distance_m !== null && v.distance_m !== undefined) {
+          if (v.distance_m > FAR_FROM_CUSTOMER_M) toast.warning(`You are ${v.distance_m} m from ${cust.name}'s saved location. The visit is flagged.`);
+        } else if (cust.lat === null) {
+          toast.warning(`GPS is too weak to save ${cust.name}'s location (±${Math.round(fix.accuracy ?? 0)} m). The next visit will try again.`);
         }
       }
       toast.success(`Visit started at ${v.place_name}`);
