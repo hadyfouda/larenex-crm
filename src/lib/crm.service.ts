@@ -116,7 +116,7 @@ export const setupService = {
 
   /** Staff the signed-in person may see (self, team, own manager; everyone for company-wide roles). */
   async staff(): Promise<StaffLite[]> {
-    const { data, error } = await need().from("lx_staff").select("user_id, display_name, role, manager_id, bricks, active").order("display_name");
+    const { data, error } = await need().from("lx_staff").select("user_id, display_name, role, manager_id, bricks, active, line").order("display_name");
     fail(error);
     return (data as StaffLite[]) || [];
   },

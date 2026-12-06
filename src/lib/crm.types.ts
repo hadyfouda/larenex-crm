@@ -157,4 +157,5 @@ export interface StaffLite {
   manager_id: string | null;
   bricks: string[];
   active: boolean;
+  line?: string | null;
 }

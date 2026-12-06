@@ -16,6 +16,7 @@ import {
   Settings2,
   ShieldCheck,
   Stethoscope,
+  Target,
   Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -37,9 +38,10 @@ import { ActivitiesTab } from "@/components/crm/ActivitiesTab";
 import { AdminUsersTab } from "@/components/crm/AdminUsersTab";
 import { SetupTab } from "@/components/crm/SetupTab";
 import { CompaniesTab } from "@/components/crm/CompaniesTab";
+import { KpiTab } from "@/components/crm/KpiTab";
 import { VisitWidget } from "@/components/crm/VisitWidget";
 
-type TabId = "overview" | "customers" | "plan" | "visits" | "attendance" | "activities" | "samples" | "users" | "setup" | "companies";
+type TabId = "overview" | "customers" | "plan" | "visits" | "attendance" | "activities" | "samples" | "kpis" | "users" | "setup" | "companies";
 
 interface TabDef {
   id: TabId;
@@ -66,6 +68,14 @@ const TABS: TabDef[] = [
   { id: "visits", cap: "view_visits", group: "Field work", icon: Stethoscope, label: () => "Visits", hint: () => "Call reports with GPS" },
   { id: "activities", cap: "view_activities", group: "Field work", icon: Megaphone, label: () => "Activities", hint: () => "Round tables, medical days…" },
   { id: "samples", cap: "view_samples", group: "Field work", icon: Package, label: (u) => (u.role === "Medical Rep" ? "My Samples" : "Samples"), hint: () => "Samples in hand" },
+  {
+    id: "kpis",
+    cap: "view_kpis",
+    group: "Team",
+    icon: Target,
+    label: (u) => (u.role === "Medical Rep" ? "My KPIs" : "KPIs & Targets"),
+    hint: (u) => (u.role === "Medical Rep" ? "Your month vs. targets" : "Rep targets and monthly review"),
+  },
   { id: "attendance", cap: "view_attendance", group: "Team", icon: MapPin, label: () => "Field Days", hint: () => "First in, last out, GPS flags" },
   { id: "users", cap: "manage_staff", group: "Administration", icon: ShieldCheck, label: () => "Users & Hierarchy", hint: () => "Accounts, managers, bricks" },
   { id: "setup", cap: "manage_setup", group: "Administration", icon: Settings2, label: () => "Setup", hint: () => "Company, products, bricks" },
@@ -399,6 +409,7 @@ function Workspace({ user }: { user: StaffUser }) {
             />
           )}
           {activeTab === "samples" && <SamplesTab userId={user.id} canManage={can(role, "manage_samples")} products={products} staff={staff} customers={customers} adminFieldWork={adminFieldWork} />}
+          {activeTab === "kpis" && <KpiTab userId={user.id} role={role} customers={customers} staff={staff} />}
           {activeTab === "users" && <AdminUsersTab currentUserId={user.id} bricks={bricks} />}
           {activeTab === "companies" && <CompaniesTab currentCompanyId={user.homeCompanyId} supportCompanyId={user.support?.companyId} onOpen={openCompany} />}
           {activeTab === "setup" && <SetupTab companyId={user.companyId} bricks={bricks} products={products} companyName={companyName} adminFieldWork={adminFieldWork} onChanged={() => void load()} />}

@@ -27,6 +27,7 @@ export type Capability =
   | "request_activities" // round tables, medical days ...
   | "approve_activities"
   | "view_activities"
+  | "view_kpis" // monthly KPIs against targets (reps see their own)
   | "export_reports";
 
 export const ROLE_CAPABILITIES: Record<StaffRole, readonly Capability[]> = {
@@ -49,6 +50,7 @@ export const ROLE_CAPABILITIES: Record<StaffRole, readonly Capability[]> = {
     "request_activities",
     "approve_activities",
     "view_activities",
+    "view_kpis",
     "export_reports",
   ],
   "Medical Rep": [
@@ -63,6 +65,7 @@ export const ROLE_CAPABILITIES: Record<StaffRole, readonly Capability[]> = {
     "view_samples",
     "request_activities",
     "view_activities",
+    "view_kpis",
     "export_reports",
   ],
   "District Manager": [
@@ -78,6 +81,7 @@ export const ROLE_CAPABILITIES: Record<StaffRole, readonly Capability[]> = {
     "request_activities",
     "approve_activities",
     "view_activities",
+    "view_kpis",
     "export_reports",
   ],
   "Line Sales Manager": [
@@ -91,10 +95,11 @@ export const ROLE_CAPABILITIES: Record<StaffRole, readonly Capability[]> = {
     "view_samples",
     "approve_activities",
     "view_activities",
+    "view_kpis",
     "export_reports",
   ],
   "Product Manager": ["view_overview", "view_customers", "view_visits", "view_activities", "export_reports"],
-  "Business Unit": ["view_overview", "view_customers", "view_visits", "view_weekly_plans", "view_attendance", "view_activities", "export_reports"],
+  "Business Unit": ["view_overview", "view_customers", "view_visits", "view_weekly_plans", "view_attendance", "view_activities", "view_kpis", "export_reports"],
 };
 
 export function isStaffRole(value: unknown): value is StaffRole {
