@@ -88,11 +88,11 @@ class StaffAuthService {
 
   private async loadProfile(authUser: User): Promise<StaffUser | null> {
     if (!supabase) return null;
-    const { data, error } = await supabase
-      .from("lx_staff")
-      .select("display_name, role, line, district, bricks, active, manager_id, company_id")
-      .eq("user_id", authUser.id)
-      .maybeSingle();
+    // own row through an rpc: in support mode lx_staff only shows the supported company's staff
+    const { data: rows, error } = await supabase.rpc("lx_me");
+    const data = (Array.isArray(rows) ? rows[0] : rows) as
+      | { display_name: string; role: string; line: string | null; district: string | null; bricks: string[]; active: boolean; manager_id: string | null; company_id: string }
+      | undefined;
     if (error || !data || !data.active || !isStaffRole(data.role)) return null;
     const { data: platform } = await supabase.rpc("lx_is_platform_admin");
     let support: StaffUser["support"];

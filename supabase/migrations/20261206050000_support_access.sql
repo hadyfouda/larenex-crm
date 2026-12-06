@@ -113,3 +113,14 @@ grant execute on function public.lx_support_enter(uuid) to authenticated;
 grant execute on function public.lx_support_exit() to authenticated;
 grant execute on function public.lx_support_current() to authenticated;
 grant select on public.lx_support_sessions to authenticated;
+
+-- the signed-in person's own staff row, readable even in support mode (when lx_company() is another company)
+create or replace function public.lx_me()
+returns table (display_name text, role text, line text, district text, bricks text[], active boolean, manager_id uuid, company_id uuid)
+language sql stable security definer set search_path = public as $$
+  select s.display_name, s.role, s.line, s.district, s.bricks, s.active and c.active, s.manager_id, s.company_id
+    from public.lx_staff s join public.lx_companies c on c.id = s.company_id
+   where s.user_id = auth.uid()
+$$;
+revoke execute on function public.lx_me() from public, anon;
+grant execute on function public.lx_me() to authenticated;
