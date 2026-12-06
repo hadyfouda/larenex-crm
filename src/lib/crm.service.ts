@@ -81,9 +81,15 @@ export const setupService = {
     fail(error);
   },
 
-  async company(companyId: string): Promise<{ name: string; admin_field_work: boolean } | null> {
-    const { data } = await need().from("lx_companies").select("name, admin_field_work").eq("id", companyId).maybeSingle();
-    return data ? { name: (data as any).name, admin_field_work: !!(data as any).admin_field_work } : null;
+  async company(companyId: string): Promise<{ name: string; admin_field_work: boolean; min_visit_products: number } | null> {
+    const { data } = await need().from("lx_companies").select("name, admin_field_work, min_visit_products").eq("id", companyId).maybeSingle();
+    return data
+      ? { name: (data as any).name, admin_field_work: !!(data as any).admin_field_work, min_visit_products: Number((data as any).min_visit_products ?? 1) }
+      : null;
+  },
+  async saveMinVisitProducts(n: number): Promise<void> {
+    const { error } = await need().rpc("lx_company_set_min_visit_products", { p_min: n });
+    fail(error);
   },
   /** Platform admin: open a client company as its Admin (logged), or go back. */
   async supportEnter(companyId: string): Promise<void> {
@@ -165,6 +171,29 @@ export const visitService = {
     return data as Visit;
   },
 
+  /** The interaction details of the open visit (saved just before lx_visit_end). */
+  async details(p: {
+    products: string[];
+    extraProducts: string[];
+    extraReason: string | null;
+    relatedHcps: string[];
+    coaching: string | null;
+    giftId: string | null;
+    actions: string[];
+    met: boolean;
+  }): Promise<void> {
+    const { error } = await need().rpc("lx_visit_details", {
+      p_products: p.products,
+      p_extra_products: p.extraProducts,
+      p_extra_reason: p.extraReason,
+      p_related_hcps: p.relatedHcps,
+      p_coaching: p.coaching,
+      p_gift: p.giftId,
+      p_actions: p.actions,
+      p_met: p.met,
+    });
+    fail(error);
+  },
   async end(p: {
     fix: GeoFix | null;
     products: string[];

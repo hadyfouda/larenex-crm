@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import type { Customer, Product, StaffLite, Visit, VisitOutcome } from "@/lib/crm.types";
-import { OUTCOME_LABEL } from "@/lib/crm.types";
+import type { Coaching, Customer, ExtraReason, Product, StaffLite, Visit, VisitOutcome } from "@/lib/crm.types";
+import { COACHING_LABEL, CUSTOMER_TYPE_LABEL, EXTRA_REASON_LABEL, OUTCOME_LABEL, VISIT_ACTIONS } from "@/lib/crm.types";
 import {
   formatMinutes,
   getCurrentPosition,
@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { MapPin, LogIn, LogOut, Loader2, Stethoscope } from "lucide-react";
+import { MapPin, LogIn, LogOut, Loader2, Stethoscope, Save, Check, X, Info, Search } from "lucide-react";
 
 interface VisitWidgetProps {
   userId: string;
@@ -26,6 +26,8 @@ interface VisitWidgetProps {
   managerId?: string;
   /** called after a visit starts or ends (lists can refresh) */
   onChanged?: () => void;
+  /** company minimum of products per visit report */
+  minProducts?: number;
 }
 
 const OTHER = "__other__";
@@ -34,7 +36,7 @@ export const FAR_FROM_CUSTOMER_M = 300;
 
 const field = "w-full h-10 rounded-md border bg-background px-2 text-xs";
 
-export function VisitWidget({ userId, isRep, customers, products, staff, managerId, onChanged }: VisitWidgetProps) {
+export function VisitWidget({ userId, isRep, customers, products, staff, managerId, onChanged, minProducts = 1 }: VisitWidgetProps) {
   const [visit, setVisit] = useState<Visit | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState(false);
@@ -56,6 +58,17 @@ export function VisitWidget({ userId, isRep, customers, products, staff, manager
   const [balance, setBalance] = useState<Map<string, number>>(new Map());
   const [feedback, setFeedback] = useState("");
   const [nextStep, setNextStep] = useState("");
+  // interaction details (like the EVA interaction form)
+  const [productQ, setProductQ] = useState("");
+  const [extraYes, setExtraYes] = useState(false);
+  const [extraProducts, setExtraProducts] = useState<string[]>([]);
+  const [extraReason, setExtraReason] = useState<ExtraReason>("not_targeted_specialty");
+  const [relatedHcps, setRelatedHcps] = useState<string[]>([]);
+  const [hcpQ, setHcpQ] = useState("");
+  const [coaching, setCoaching] = useState<Coaching>("none");
+  const [giftId, setGiftId] = useState("");
+  const [actions, setActions] = useState<string[]>([]);
+  const [actionPick, setActionPick] = useState("");
 
   const active = useMemo(() => customers.filter((c) => c.active).sort((a, b) => a.name.localeCompare(b.name)), [customers]);
   const shown = useMemo(() => {
@@ -63,8 +76,21 @@ export function VisitWidget({ userId, isRep, customers, products, staff, manager
     return (q ? active.filter((c) => `${c.name} ${c.specialty} ${c.brick}`.toLowerCase().includes(q)) : active).slice(0, 300);
   }, [active, search]);
   const managers = staff.filter((s) => s.active && s.user_id !== userId && ["District Manager", "Line Sales Manager", "Admin"].includes(s.role));
-  const ours = products.filter((p) => p.active && !p.is_competitor);
-  const competitors = products.filter((p) => p.active && p.is_competitor);
+  const ours = products.filter((p) => p.active && !p.is_competitor && !p.is_gift);
+  const competitors = products.filter((p) => p.active && p.is_competitor && !p.is_gift);
+  const gifts = products.filter((p) => p.active && p.is_gift);
+  const visitCustomer = visit?.customer_id ? customers.find((c) => c.id === visit.customer_id) : undefined;
+  // an HCO or pharmacy visit records the doctors met there (interaction coverage)
+  const asksHcps = !!visitCustomer && visitCustomer.customer_type !== "doctor";
+  const doctors = useMemo(() => {
+    const q = hcpQ.trim().toLowerCase();
+    return active
+      .filter((c) => c.customer_type === "doctor" && (!q || `${c.name} ${c.specialty}`.toLowerCase().includes(q)))
+      .sort((a, b) => Number(b.brick === visitCustomer?.brick) - Number(a.brick === visitCustomer?.brick) || a.name.localeCompare(b.name))
+      .slice(0, 80);
+  }, [active, hcpQ, visitCustomer?.brick]);
+  const mainChosen = discussed.filter((id) => ours.some((p) => p.id === id));
+  const draftKey = visit ? `larenex.visitDraft.${visit.id}` : "";
 
   const refresh = useCallback(async () => {
     try {
@@ -110,6 +136,36 @@ export function VisitWidget({ userId, isRep, customers, products, staff, manager
     setSamples({});
     setFeedback("");
     setNextStep("");
+    setProductQ("");
+    setExtraYes(false);
+    setExtraProducts([]);
+    setExtraReason("not_targeted_specialty");
+    setRelatedHcps([]);
+    setHcpQ("");
+    const jointRole = visit?.joint_with ? staff.find((s) => s.user_id === visit.joint_with)?.role : undefined;
+    setCoaching(!visit?.joint_with ? "none" : jointRole === "District Manager" ? "DM" : jointRole === "Line Sales Manager" ? "LSM" : "others");
+    setGiftId("");
+    setActions([]);
+    setActionPick("");
+    // a saved draft of this visit's report comes back
+    try {
+      const d = draftKey ? JSON.parse(localStorage.getItem(draftKey) || "null") : null;
+      if (d) {
+        setOutcome(d.outcome ?? "positive");
+        setDiscussed(d.discussed ?? []);
+        setFeedback(d.feedback ?? "");
+        setNextStep(d.nextStep ?? "");
+        setExtraYes(!!d.extraYes);
+        setExtraProducts(d.extraProducts ?? []);
+        setExtraReason(d.extraReason ?? "not_targeted_specialty");
+        setRelatedHcps(d.relatedHcps ?? []);
+        if (d.coaching) setCoaching(d.coaching);
+        setGiftId(d.giftId ?? "");
+        setActions(d.actions ?? []);
+      }
+    } catch {
+      /* ignore a broken draft */
+    }
     setOpen(true);
     if (isRep) {
       try {
@@ -159,20 +215,52 @@ export function VisitWidget({ userId, isRep, customers, products, staff, manager
     }
   };
 
+  const saveDraft = () => {
+    if (!draftKey) return;
+    try {
+      localStorage.setItem(
+        draftKey,
+        JSON.stringify({ outcome, discussed, feedback, nextStep, extraYes, extraProducts, extraReason, relatedHcps, coaching, giftId, actions }),
+      );
+      toast.success("Draft saved. You can finish the report before checking out.");
+      setOpen(false);
+    } catch {
+      toast.error("Could not save the draft on this device");
+    }
+  };
+
   const end = async () => {
     if (!visit) return;
+    const met = outcome !== "not_met";
+    if (met && mainChosen.length < minProducts) return toast.error(`Choose at least ${minProducts} product${minProducts === 1 ? "" : "s"} in Product Association`);
+    if (met && extraYes && extraProducts.length === 0) return toast.error("Choose the extra products, or answer No");
     setBusy(true);
     try {
+      await visitService.details({
+        products: met ? discussed : [],
+        extraProducts: met && extraYes ? extraProducts : [],
+        extraReason: met && !extraYes ? extraReason : null,
+        relatedHcps: asksHcps ? relatedHcps : [],
+        coaching,
+        giftId: giftId || null,
+        actions,
+        met,
+      });
       const fix = await getCurrentPosition();
       if (!fix) toast.warning("Location not available. The check-out is saved without GPS.");
       await visitService.end({
         fix,
-        products: discussed,
+        products: met ? discussed : [],
         feedback,
         nextStep,
         outcome,
         samples: Object.entries(samples).map(([product_id, qty]) => ({ product_id, qty })),
       });
+      try {
+        localStorage.removeItem(draftKey);
+      } catch {
+        /* ignore */
+      }
       toast.success(`Visit ended: ${formatMinutes(visitMinutes(visit))} at ${visit.place_name}`);
       setVisit(null);
       setOpen(false);
@@ -283,6 +371,18 @@ export function VisitWidget({ userId, isRep, customers, products, staff, manager
             </div>
           ) : (
             <div className="space-y-3">
+              <div className="flex items-center gap-3 rounded-lg border bg-muted/30 p-3">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                  <Stethoscope className="size-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-bold">{visit.place_name}</div>
+                  <div className="truncate text-[11px] text-muted-foreground">
+                    {visitCustomer ? `${visitCustomer.specialty || CUSTOMER_TYPE_LABEL[visitCustomer.customer_type]} · Class ${visitCustomer.class} · ${visitCustomer.brick}` : "Other place"}
+                  </div>
+                </div>
+              </div>
+
               <div className="space-y-1">
                 <Label className="text-xs">Outcome</Label>
                 <div className="flex flex-wrap gap-1.5">
@@ -300,35 +400,161 @@ export function VisitWidget({ userId, isRep, customers, products, staff, manager
                   ))}
                 </div>
               </div>
-              {outcome !== "not_met" && ours.length + competitors.length > 0 && (
-                <div className="space-y-1">
-                  <Label className="text-xs">Products discussed</Label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[...ours, ...competitors].map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => toggle(p.id)}
-                        className={`rounded border px-2 py-1 text-[11px] cursor-pointer ${
-                          discussed.includes(p.id)
-                            ? p.is_competitor
-                              ? "bg-brand text-brand-foreground border-brand"
-                              : "bg-primary text-primary-foreground border-primary"
-                            : "bg-card hover:bg-muted"
-                        }`}
-                        title={p.is_competitor ? `Competitor (${p.company})` : p.company}
-                      >
-                        {p.name}
-                        {p.is_competitor ? " ·C" : ""}
-                      </button>
-                    ))}
+
+              {outcome !== "not_met" && (
+                <Section title="Product Association" required>
+                  <div className="relative">
+                    <Search className="absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input value={productQ} onChange={(e) => setProductQ(e.target.value)} placeholder="Search by name" className="h-9 pl-7 text-xs" />
                   </div>
-                  {competitors.length > 0 && <p className="text-[10px] text-muted-foreground">·C = competitor product the customer mentioned</p>}
-                </div>
+                  <div className="grid max-h-44 grid-cols-2 gap-1.5 overflow-y-auto">
+                    {ours
+                      .filter((p) => !productQ.trim() || p.name.toLowerCase().includes(productQ.trim().toLowerCase()))
+                      .map((p) => (
+                        <label key={p.id} className={`flex cursor-pointer items-start gap-2 rounded-md border p-2 text-[11px] ${discussed.includes(p.id) ? "border-primary bg-primary/5" : "bg-card"}`}>
+                          <input type="checkbox" className="mt-0.5" checked={discussed.includes(p.id)} onChange={() => toggle(p.id)} />
+                          <span className="font-semibold leading-snug">{p.name}</span>
+                        </label>
+                      ))}
+                    {ours.length === 0 && <p className="col-span-2 text-[11px] text-muted-foreground">No products yet. The Admin adds them in Setup.</p>}
+                  </div>
+                  <div className="rounded-md border border-dashed bg-muted/30 p-2">
+                    <div className="mb-1 text-[11px] font-bold">Selected Products</div>
+                    {mainChosen.length ? (
+                      <div className="flex flex-wrap gap-1">
+                        {mainChosen.map((id) => (
+                          <span key={id} className="inline-flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold text-primary-foreground">
+                            {products.find((p) => p.id === id)?.name}
+                            <button type="button" onClick={() => toggle(id)} className="cursor-pointer" aria-label="Remove">
+                              <X className="size-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                    {mainChosen.length < minProducts && (
+                      <div className="py-1 text-center text-[11px] text-muted-foreground">
+                        Choose {minProducts - mainChosen.length} more product{minProducts - mainChosen.length === 1 ? "" : "s"}
+                      </div>
+                    )}
+                  </div>
+                  {competitors.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[11px] text-muted-foreground">Competitor products the customer mentioned</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {competitors.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => toggle(p.id)}
+                            className={`rounded border px-2 py-1 text-[11px] cursor-pointer ${discussed.includes(p.id) ? "bg-brand text-brand-foreground border-brand" : "bg-card hover:bg-muted"}`}
+                          >
+                            {p.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </Section>
               )}
+
+              {outcome !== "not_met" && (
+                <Section title="Extra-Product Association" required>
+                  <div className="text-xs">Were there extra products communicated?</div>
+                  <div className="flex gap-4 text-xs">
+                    <label className="flex cursor-pointer items-center gap-1.5">
+                      <input type="radio" checked={extraYes} onChange={() => setExtraYes(true)} /> Yes
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-1.5">
+                      <input type="radio" checked={!extraYes} onChange={() => setExtraYes(false)} /> No
+                    </label>
+                  </div>
+                  {extraYes ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {ours
+                        .filter((p) => !discussed.includes(p.id))
+                        .map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => setExtraProducts((x) => (x.includes(p.id) ? x.filter((y) => y !== p.id) : [...x, p.id]))}
+                            className={`rounded border px-2 py-1 text-[11px] cursor-pointer ${extraProducts.includes(p.id) ? "bg-primary text-primary-foreground border-primary" : "bg-card hover:bg-muted"}`}
+                          >
+                            {p.name}
+                          </button>
+                        ))}
+                    </div>
+                  ) : (
+                    <div className="space-y-1 text-xs">
+                      <div className="text-muted-foreground">Reason behind this action:</div>
+                      {(Object.keys(EXTRA_REASON_LABEL) as ExtraReason[]).map((r) => (
+                        <label key={r} className="flex cursor-pointer items-center gap-1.5">
+                          <input type="radio" checked={extraReason === r} onChange={() => setExtraReason(r)} /> {EXTRA_REASON_LABEL[r]}
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </Section>
+              )}
+
+              <Section title="Interaction Coverage" required>
+                {asksHcps && (
+                  <div className="space-y-1">
+                    <div className="text-xs">Choose related HCPs:</div>
+                    <Input value={hcpQ} onChange={(e) => setHcpQ(e.target.value)} placeholder="Search doctors" className="h-8 text-xs" />
+                    {relatedHcps.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {relatedHcps.map((id) => (
+                          <span key={id} className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                            {customers.find((c) => c.id === id)?.name}
+                            <button type="button" onClick={() => setRelatedHcps((x) => x.filter((y) => y !== id))} className="cursor-pointer" aria-label="Remove">
+                              <X className="size-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <div className="max-h-32 overflow-y-auto rounded-md border">
+                      {doctors.map((c) => (
+                        <label key={c.id} className="flex cursor-pointer items-center gap-2 border-b px-2 py-1 text-[11px] last:border-0 hover:bg-muted/40">
+                          <input
+                            type="checkbox"
+                            checked={relatedHcps.includes(c.id)}
+                            onChange={() => setRelatedHcps((x) => (x.includes(c.id) ? x.filter((y) => y !== c.id) : [...x, c.id]))}
+                          />
+                          <span className="flex-1 truncate">{c.name}</span>
+                          <span className="text-muted-foreground">{c.specialty}</span>
+                        </label>
+                      ))}
+                      {doctors.length === 0 && <div className="p-2 text-[11px] text-muted-foreground">No doctors found.</div>}
+                    </div>
+                  </div>
+                )}
+                <div className="text-xs">Coaching:</div>
+                <div className="grid grid-cols-2 gap-1 text-xs sm:grid-cols-4">
+                  {(Object.keys(COACHING_LABEL) as Coaching[]).map((c) => (
+                    <label key={c} className="flex cursor-pointer items-center gap-1.5">
+                      <input type="radio" checked={coaching === c} onChange={() => setCoaching(c)} /> {COACHING_LABEL[c]}
+                    </label>
+                  ))}
+                </div>
+              </Section>
+
+              {gifts.length > 0 && (
+                <Section title="Gift">
+                  <select value={giftId} onChange={(e) => setGiftId(e.target.value)} className={field}>
+                    <option value="">Select Gift</option>
+                    {gifts.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                      </option>
+                    ))}
+                  </select>
+                </Section>
+              )}
+
               {isRep && outcome !== "not_met" && [...balance.entries()].some(([, q]) => q > 0) && (
-                <div className="space-y-1">
-                  <Label className="text-xs">Samples given</Label>
+                <Section title="Samples given">
                   <div className="space-y-1.5">
                     {ours
                       .filter((p) => (balance.get(p.id) || 0) > 0)
@@ -347,37 +573,98 @@ export function VisitWidget({ userId, isRep, customers, products, staff, manager
                         </div>
                       ))}
                   </div>
-                </div>
+                </Section>
               )}
-              <div className="space-y-1">
-                <Label className="text-xs">Customer feedback</Label>
+
+              <Section title="Actions">
+                <div className="flex gap-2">
+                  <select value={actionPick} onChange={(e) => setActionPick(e.target.value)} className={field}>
+                    <option value="">Select Action</option>
+                    {VISIT_ACTIONS.filter((a) => !actions.includes(a)).map((a) => (
+                      <option key={a} value={a}>
+                        {a}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-10 text-xs font-bold"
+                    disabled={!actionPick}
+                    onClick={() => {
+                      setActions((x) => [...x, actionPick]);
+                      setActionPick("");
+                    }}
+                  >
+                    Add
+                  </Button>
+                </div>
+                <div className="text-[11px] font-bold">Submitted Actions</div>
+                {actions.length ? (
+                  <div className="flex flex-wrap gap-1">
+                    {actions.map((a) => (
+                      <span key={a} className="inline-flex items-center gap-1 rounded-full border bg-card px-2 py-0.5 text-[11px]">
+                        {a}
+                        <button type="button" onClick={() => setActions((x) => x.filter((y) => y !== a))} className="cursor-pointer" aria-label="Remove">
+                          <X className="size-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 rounded-md border bg-muted/30 px-2 py-2 text-[11px] text-muted-foreground">
+                    <Info className="size-3.5 text-primary" /> No submitted actions yet.
+                  </div>
+                )}
+              </Section>
+
+              <Section title="Comments">
                 <textarea
                   value={feedback}
                   onChange={(e) => setFeedback(e.target.value)}
                   rows={3}
                   maxLength={1000}
                   className="w-full rounded-md border bg-background p-2 text-xs outline-none focus:ring-2 focus:ring-primary/30"
-                  placeholder="What did the customer say? Objections, prescribing, needs…"
+                  placeholder="Enter your comments here..."
                 />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Next step</Label>
-                <Input value={nextStep} onChange={(e) => setNextStep(e.target.value)} maxLength={300} className="h-10 text-xs" placeholder="e.g. Bring study reprint next visit" />
-              </div>
+                <Input value={nextStep} onChange={(e) => setNextStep(e.target.value)} maxLength={300} className="h-9 text-xs" placeholder="Next step (optional), e.g. bring study reprint" />
+              </Section>
             </div>
           )}
 
-          <DialogFooter>
+          <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
               Cancel
             </Button>
-            <Button onClick={() => void (visit ? end() : start())} disabled={busy} className="gap-1.5 font-bold">
-              {busy ? <Loader2 className="size-3.5 animate-spin" /> : visit ? <LogOut className="size-3.5" /> : <LogIn className="size-3.5" />}
-              {visit ? "End visit" : "Check in"}
-            </Button>
+            {visit ? (
+              <>
+                <Button onClick={saveDraft} disabled={busy} className="gap-1.5 bg-blue-600 font-bold text-white hover:bg-blue-700">
+                  <Save className="size-3.5" /> Save Draft
+                </Button>
+                <Button onClick={() => void end()} disabled={busy} className="gap-1.5 bg-emerald-600 font-bold text-white hover:bg-emerald-700">
+                  {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />} Submit
+                </Button>
+              </>
+            ) : (
+              <Button onClick={() => void start()} disabled={busy} className="gap-1.5 font-bold">
+                {busy ? <Loader2 className="size-3.5 animate-spin" /> : <LogIn className="size-3.5" />} Check in
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+function Section({ title, required, children }: { title: string; required?: boolean; children: React.ReactNode }) {
+  return (
+    <div className="space-y-2 rounded-lg border bg-card p-3 shadow-sm">
+      <div className="flex items-center justify-between">
+        <div className="text-sm font-bold">{title}</div>
+        <span className={`text-[11px] ${required ? "text-red-600" : "text-muted-foreground"}`}>{required ? "(required)" : "(optional)"}</span>
+      </div>
+      {children}
+    </div>
   );
 }

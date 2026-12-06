@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Briefcase, Building2, LifeBuoy, MapPinned, Pencil, Pill, Plus, Trash2, Upload } from "lucide-react";
+import { Briefcase, Building2, ClipboardCheck, LifeBuoy, MapPinned, Pencil, Pill, Plus, Trash2, Upload } from "lucide-react";
 import * as XLSX from "xlsx";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,18 +15,21 @@ interface Props {
   products: Product[];
   companyName: string;
   adminFieldWork: boolean;
+  minVisitProducts: number;
   onChanged: () => void;
 }
 
 type ProductDraft = Omit<Product, "id"> & { id?: string };
 
 /** Admin setup: company name, products (ours and competitors) and territories (bricks). */
-export function SetupTab({ companyId, bricks, products, companyName, adminFieldWork, onChanged }: Props) {
+export function SetupTab({ companyId, bricks, products, companyName, adminFieldWork, minVisitProducts, onChanged }: Props) {
   const [supportLog, setSupportLog] = useState<Awaited<ReturnType<typeof setupService.supportLog>>>([]);
   useEffect(() => {
     void setupService.supportLog(companyId).then(setSupportLog).catch(() => setSupportLog([]));
   }, [companyId]);
   const [company, setCompany] = useState(companyName);
+  const [minProducts, setMinProducts] = useState(String(minVisitProducts));
+  useEffect(() => setMinProducts(String(minVisitProducts)), [minVisitProducts]);
   const [product, setProduct] = useState<ProductDraft | null>(null);
   const [brick, setBrick] = useState<{ b: Brick; old?: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -110,6 +113,30 @@ export function SetupTab({ companyId, bricks, products, companyName, adminFieldW
         </label>
       </section>
 
+      <section className="space-y-2 rounded-xl border bg-card p-4">
+        <div className="flex items-center gap-1.5 text-sm font-bold">
+          <ClipboardCheck className="size-4 text-brand" /> Visit report
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="space-y-1">
+            <Label className="text-xs">Minimum products discussed per visit</Label>
+            <Input type="number" min={0} max={10} value={minProducts} onChange={(e) => setMinProducts(e.target.value)} className="h-9 w-28 text-xs" />
+          </div>
+          <Button
+            size="sm"
+            className="h-9 text-xs font-bold"
+            disabled={busy || minProducts === String(minVisitProducts) || !/^\d+$/.test(minProducts) || Number(minProducts) > 10}
+            onClick={() => void run(() => setupService.saveMinVisitProducts(Number(minProducts)), "Visit report setting saved")}
+          >
+            Save
+          </Button>
+        </div>
+        <p className="max-w-2xl text-xs text-muted-foreground">
+          A rep can&apos;t submit a visit until this many of your products are selected under <b>Product Association</b>. Use 0 to make it optional.
+          Products marked <b>Gift / giveaway</b> below are offered in the visit&apos;s Gift list instead.
+        </p>
+      </section>
+
       {supportLog.length > 0 && (
         <section className="space-y-2 rounded-xl border bg-card p-4">
           <div className="flex items-center gap-1.5 text-sm font-bold">
@@ -134,7 +161,7 @@ export function SetupTab({ companyId, bricks, products, companyName, adminFieldW
           <div className="flex items-center gap-1.5 text-sm font-bold">
             <Pill className="size-4 text-brand" /> Products
           </div>
-          <Button size="sm" className="h-8 gap-1.5 text-xs font-bold" onClick={() => setProduct({ name: "", company: "", is_competitor: false, category: "", unit_price: null, active: true })}>
+          <Button size="sm" className="h-8 gap-1.5 text-xs font-bold" onClick={() => setProduct({ name: "", company: "", is_competitor: false, is_gift: false, category: "", unit_price: null, active: true })}>
             <Plus className="size-3.5" /> New product
           </Button>
         </div>
@@ -163,6 +190,7 @@ export function SetupTab({ companyId, bricks, products, companyName, adminFieldW
                   <td className="p-2.5 font-semibold">
                     {p.name}
                     {p.is_competitor && <span className="ml-1.5 rounded bg-accent px-1.5 py-0.5 text-[9px] font-bold text-accent-foreground">Competitor</span>}
+                    {p.is_gift && <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">Gift</span>}
                   </td>
                   <td className="p-2.5">{p.company}</td>
                   <td className="p-2.5">{p.category}</td>
@@ -266,6 +294,9 @@ export function SetupTab({ companyId, bricks, products, companyName, adminFieldW
               <div className="flex flex-col justify-end gap-1.5 text-xs">
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={product.is_competitor} onChange={(e) => setProduct({ ...product, is_competitor: e.target.checked })} /> Competitor product
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={!!product.is_gift} onChange={(e) => setProduct({ ...product, is_gift: e.target.checked })} /> Gift / giveaway
                 </label>
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={product.active} onChange={(e) => setProduct({ ...product, active: e.target.checked })} /> Active

@@ -63,6 +63,8 @@ export interface Product {
   name: string;
   company: string;
   is_competitor: boolean;
+  /** a giveaway that can be chosen as the visit's gift */
+  is_gift?: boolean;
   category: string;
   unit_price: number | null;
   active: boolean;
@@ -109,7 +111,33 @@ export interface Visit {
   distance_m?: number | null;
   /** This visit saved the customer's location (first good GPS visit). */
   set_location?: boolean;
+  /** extra products communicated beyond the main ones */
+  extra_products?: string[];
+  extra_reason?: ExtraReason | null;
+  /** HCPs met during an HCO / pharmacy visit */
+  related_hcps?: string[];
+  coaching?: Coaching | null;
+  gift_id?: string | null;
+  actions?: string[];
 }
+
+export type ExtraReason = "not_targeted_specialty" | "not_enough_time";
+export const EXTRA_REASON_LABEL: Record<ExtraReason, string> = { not_targeted_specialty: "Not targeted speciality", not_enough_time: "I didn't find enough time" };
+export type Coaching = "none" | "DM" | "LSM" | "others";
+export const COACHING_LABEL: Record<Coaching, string> = { none: "None", DM: "DM", LSM: "LSM", others: "Others" };
+export const VISIT_ACTIONS = [
+  "Follow-up visit",
+  "Send medical information",
+  "Send study / reprint",
+  "Invite to round table",
+  "Invite to medical day",
+  "Arrange speaker program",
+  "Sample request",
+  "Stock / availability issue",
+  "Price issue",
+  "Complaint",
+  "Other",
+];
 
 export type SampleReason = "issued" | "given" | "returned" | "correction";
 

@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { AlertTriangle, Download, MapPin, RefreshCw, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { distanceM, formatMinutes, mapsLink, visitMinutes, visitService } from "@/lib/crm.service";
-import { OUTCOME_LABEL, type Customer, type Product, type StaffLite, type Visit } from "@/lib/crm.types";
+import { COACHING_LABEL, EXTRA_REASON_LABEL, OUTCOME_LABEL, type Customer, type Product, type StaffLite, type Visit } from "@/lib/crm.types";
 import { FAR_FROM_CUSTOMER_M } from "./VisitWidget";
 import { Stat } from "./CustomersTab";
 
@@ -107,6 +107,7 @@ export function VisitsTab({ customers, products, staff, refreshKey }: Props) {
 
   const custById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);
   const prodName = (id: string) => products.find((p) => p.id === id)?.name || "—";
+  const custName = (id: string) => custById.get(id)?.name || "—";
   const staffName = (id: string | null) => (id ? staff.find((s) => s.user_id === id)?.display_name || "Manager" : "");
 
   const people = useMemo(() => [...new Map(visits.map((v) => [v.user_id, v.staff_name])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [visits]);
@@ -134,6 +135,11 @@ export function VisitsTab({ customers, products, staff, refreshKey }: Props) {
       Brick: v.brick || "",
       Outcome: v.outcome ? OUTCOME_LABEL[v.outcome] : "",
       Products: v.products.map(prodName).join(", "),
+      "Extra products": (v.extra_products || []).map(prodName).join(", ") || (v.extra_reason ? `None: ${EXTRA_REASON_LABEL[v.extra_reason]}` : ""),
+      "Related HCPs": (v.related_hcps || []).map(custName).join(", "),
+      Coaching: v.coaching ? COACHING_LABEL[v.coaching] : "",
+      Gift: v.gift_id ? prodName(v.gift_id) : "",
+      Actions: (v.actions || []).join("; "),
       Feedback: v.feedback || "",
       "Next step": v.next_step || "",
       "Double visit with": staffName(v.joint_with),
@@ -265,6 +271,32 @@ export function VisitsTab({ customers, products, staff, refreshKey }: Props) {
               {open.products.length > 0 && (
                 <div>
                   <b>Products:</b> {open.products.map(prodName).join(", ")}
+                </div>
+              )}
+              {(open.extra_products?.length || open.extra_reason) && (
+                <div>
+                  <b>Extra products:</b>{" "}
+                  {open.extra_products?.length ? open.extra_products.map(prodName).join(", ") : `None (${EXTRA_REASON_LABEL[open.extra_reason!]})`}
+                </div>
+              )}
+              {!!open.related_hcps?.length && (
+                <div>
+                  <b>Related HCPs:</b> {open.related_hcps.map(custName).join(", ")}
+                </div>
+              )}
+              {open.coaching && (
+                <div>
+                  <b>Coaching:</b> {COACHING_LABEL[open.coaching]}
+                </div>
+              )}
+              {open.gift_id && (
+                <div>
+                  <b>Gift:</b> {prodName(open.gift_id)}
+                </div>
+              )}
+              {!!open.actions?.length && (
+                <div>
+                  <b>Actions:</b> {open.actions.join("; ")}
                 </div>
               )}
               {open.feedback && (

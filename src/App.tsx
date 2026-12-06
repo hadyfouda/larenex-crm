@@ -148,6 +148,7 @@ function Workspace({ user }: { user: StaffUser }) {
   const [staff, setStaff] = useState<StaffLite[]>([]);
   const [companyName, setCompanyName] = useState("Larenex CRM");
   const [adminFieldWork, setAdminFieldWork] = useState(false);
+  const [minVisitProducts, setMinVisitProducts] = useState(1);
   // the platform admin (Larenex owner) switches between the platform (Companies) and their own company
   // chosen once per sign-in (sessionStorage); null = show the chooser
   const [space, setSpaceState] = useState<"platform" | "company" | null>(() => {
@@ -221,6 +222,7 @@ function Workspace({ user }: { user: StaffUser }) {
       if (co) {
         setCompanyName(co.name);
         setAdminFieldWork(co.admin_field_work);
+        setMinVisitProducts(co.min_visit_products ?? 1);
       }
     } catch (e: any) {
       toast.error(e?.message || "Could not load data");
@@ -344,6 +346,7 @@ function Workspace({ user }: { user: StaffUser }) {
                 products={products}
                 staff={staff}
                 managerId={user.managerId}
+                minProducts={minVisitProducts}
                 onChanged={() => setVisitTick((t) => t + 1)}
               />
             )}
@@ -423,7 +426,7 @@ function Workspace({ user }: { user: StaffUser }) {
           {activeTab === "sales" && <SalesTab userId={user.id} role={role} staff={staff} canImport={can(role, "import_sales")} />}
           {activeTab === "users" && <AdminUsersTab currentUserId={user.id} bricks={bricks} />}
           {activeTab === "companies" && <CompaniesTab currentCompanyId={user.homeCompanyId} supportCompanyId={user.support?.companyId} onOpen={openCompany} />}
-          {activeTab === "setup" && <SetupTab companyId={user.companyId} bricks={bricks} products={products} companyName={companyName} adminFieldWork={adminFieldWork} onChanged={() => void load()} />}
+          {activeTab === "setup" && <SetupTab companyId={user.companyId} bricks={bricks} products={products} companyName={companyName} adminFieldWork={adminFieldWork} minVisitProducts={minVisitProducts} onChanged={() => void load()} />}
         </main>
       </div>
       <Toaster position="bottom-right" richColors />
