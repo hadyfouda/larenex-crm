@@ -27,9 +27,10 @@ jobs:
       - name: Build
         run: npm run build
         env:
-          # Repository settings > Secrets and variables > Actions > Variables
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          # Public values (the anon key is meant to ship in the browser; RLS protects the data).
+          # A repository variable with the same name overrides them.
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://sapvrcketihbhtkcpefw.supabase.co' }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNhcHZyY2tldGloYmh0a2NwZWZ3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAzNDY3ODQsImV4cCI6MjA5NTkyMjc4NH0.hpYsP_1Tiht7TEipkARrm7Lf524g3rjU1MffW3_B49g' }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: "./dist"

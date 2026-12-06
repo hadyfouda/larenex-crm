@@ -165,6 +165,9 @@ Deno.serve(async (req: Request) => {
     if (action === "reset_password") {
       const userId = str(body.user_id, 64);
       if (!userId || !UUID.test(userId)) return reply({ error: "user_id is required" }, 400);
+      // The sign-in pool may be shared with other apps: only Larenex staff accounts can be reset here.
+      const { data: staffRow } = await admin.from("lx_staff").select("user_id").eq("user_id", userId).maybeSingle();
+      if (!staffRow) return reply({ error: "User not found" }, 404);
       const { data: target, error: getErr } = await admin.auth.admin.getUserById(userId);
       if (getErr || !target?.user) return reply({ error: "User not found" }, 404);
       const temp = tempPassword();
