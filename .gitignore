@@ -1,0 +1,18 @@
+node_modules
+dist
+dist-ssr
+*.local
+.env
+.env.*.local
+.DS_Store
+Thumbs.db
+
+# Android & Capacitor build artifacts
+*.apk
+android/app/build/
+android/.gradle/
+android/build/
+android/local.properties
+
+.rt/
+tsconfig.tsbuildinfo

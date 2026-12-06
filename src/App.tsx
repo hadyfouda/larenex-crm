@@ -1,0 +1,310 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Toaster, toast } from "sonner";
+import {
+  BarChart3,
+  CalendarDays,
+  LogOut,
+  MapPin,
+  Megaphone,
+  Menu,
+  Package,
+  RefreshCw,
+  Settings2,
+  ShieldCheck,
+  Stethoscope,
+  Users,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import logo from "@/assets/larenex-logo.png";
+import { isSupabaseConfigured } from "@/lib/supabase";
+import { staffAuthService, type StaffUser } from "@/lib/staff-auth.service";
+import { can, type Capability } from "@/lib/permissions";
+import { customerService, setupService } from "@/lib/crm.service";
+import type { Brick, Customer, Product, StaffLite } from "@/lib/crm.types";
+import { CorporateLoginScreen, ForcePasswordChangeScreen } from "@/components/auth/CorporateLoginScreen";
+import { AppSidebar, type SidebarItem } from "@/components/crm/AppSidebar";
+import { OverviewTab } from "@/components/crm/OverviewTab";
+import { CustomersTab } from "@/components/crm/CustomersTab";
+import { WeeklyPlanTab } from "@/components/crm/WeeklyPlanTab";
+import { VisitsTab } from "@/components/crm/VisitsTab";
+import { AttendanceTab } from "@/components/crm/AttendanceTab";
+import { SamplesTab } from "@/components/crm/SamplesTab";
+import { ActivitiesTab } from "@/components/crm/ActivitiesTab";
+import { AdminUsersTab } from "@/components/crm/AdminUsersTab";
+import { SetupTab } from "@/components/crm/SetupTab";
+import { VisitWidget } from "@/components/crm/VisitWidget";
+
+type TabId = "overview" | "customers" | "plan" | "visits" | "attendance" | "activities" | "samples" | "users" | "setup";
+
+interface TabDef {
+  id: TabId;
+  cap: Capability;
+  group: string;
+  icon: SidebarItem["icon"];
+  label: (u: StaffUser) => string;
+  hint: (u: StaffUser) => string;
+}
+
+const TABS: TabDef[] = [
+  { id: "overview", cap: "view_overview", group: "Dashboard", icon: BarChart3, label: () => "Overview", hint: () => "Visits, coverage, plan done" },
+  { id: "customers", cap: "view_customers", group: "Field work", icon: Users, label: () => "Customers", hint: () => "Doctors, pharmacies, hospitals" },
+  {
+    id: "plan",
+    cap: "view_weekly_plans",
+    group: "Field work",
+    icon: CalendarDays,
+    label: (u) => (u.role === "Medical Rep" ? "My Weekly Plan" : "Weekly Plans"),
+    hint: (u) => (u.role === "Medical Rep" ? "Who you will visit this week" : "Approve and follow reps' plans"),
+  },
+  { id: "visits", cap: "view_visits", group: "Field work", icon: Stethoscope, label: () => "Visits", hint: () => "Call reports with GPS" },
+  { id: "activities", cap: "view_activities", group: "Field work", icon: Megaphone, label: () => "Activities", hint: () => "Round tables, medical days…" },
+  { id: "samples", cap: "view_samples", group: "Field work", icon: Package, label: (u) => (u.role === "Medical Rep" ? "My Samples" : "Samples"), hint: () => "Samples in hand" },
+  { id: "attendance", cap: "view_attendance", group: "Team", icon: MapPin, label: () => "Field Days", hint: () => "First in, last out, GPS flags" },
+  { id: "users", cap: "manage_staff", group: "Administration", icon: ShieldCheck, label: () => "Users & Hierarchy", hint: () => "Accounts, managers, bricks" },
+  { id: "setup", cap: "manage_setup", group: "Administration", icon: Settings2, label: () => "Setup", hint: () => "Company, products, bricks" },
+];
+
+const SIDEBAR_KEY = "larenex.sidebarHidden";
+const TAB_KEY = "larenex.activeTab";
+
+export function App() {
+  const [user, setUser] = useState<StaffUser | null>(staffAuthService.getCurrentUser());
+  const [authReady, setAuthReady] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    void staffAuthService.whenReady().then(() => {
+      if (!alive) return;
+      setUser(staffAuthService.getCurrentUser());
+      setAuthReady(true);
+    });
+    const off = staffAuthService.subscribe(setUser);
+    return () => {
+      alive = false;
+      off();
+    };
+  }, []);
+
+  if (!isSupabaseConfigured) return <NotConfigured />;
+  if (!authReady) return <div className="min-h-screen flex items-center justify-center text-xs text-muted-foreground">Loading…</div>;
+
+  if (!user) {
+    return (
+      <>
+        <CorporateLoginScreen onSuccess={setUser} />
+        <Toaster position="bottom-right" richColors />
+      </>
+    );
+  }
+  if (user.mustChangePassword) {
+    return (
+      <>
+        <ForcePasswordChangeScreen user={user} onDone={() => setUser(staffAuthService.getCurrentUser())} onSignOut={() => void staffAuthService.signOut()} />
+        <Toaster position="bottom-right" richColors />
+      </>
+    );
+  }
+  return <Workspace user={user} />;
+}
+
+function Workspace({ user }: { user: StaffUser }) {
+  const role = user.role;
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [bricks, setBricks] = useState<Brick[]>([]);
+  const [staff, setStaff] = useState<StaffLite[]>([]);
+  const [companyName, setCompanyName] = useState("Larenex CRM");
+  const [loading, setLoading] = useState(true);
+  const [visitTick, setVisitTick] = useState(0);
+  const [navOpen, setNavOpen] = useState(false);
+  const [sideHidden, setSideHidden] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  const tabs = useMemo(() => TABS.filter((t) => can(role, t.cap)), [role]);
+  const [tab, setTab] = useState<TabId>(() => {
+    try {
+      // deep link: ?tab=visits
+      return ((new URLSearchParams(window.location.search).get("tab") || localStorage.getItem(TAB_KEY)) as TabId) || "overview";
+    } catch {
+      return "overview";
+    }
+  });
+  const activeTab = tabs.some((t) => t.id === tab) ? tab : tabs[0]?.id;
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [c, p, b, s, name] = await Promise.all([
+        customerService.list(),
+        setupService.products(),
+        setupService.bricks(),
+        setupService.staff(),
+        setupService.companyName(),
+      ]);
+      setCustomers(c);
+      setProducts(p);
+      setBricks(b);
+      setStaff(s);
+      if (name) setCompanyName(name);
+    } catch (e: any) {
+      toast.error(e?.message || "Could not load data");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const selectTab = (id: string) => {
+    setTab(id as TabId);
+    try {
+      localStorage.setItem(TAB_KEY, id);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const toggleNav = () => {
+    if (window.matchMedia("(min-width: 768px)").matches) {
+      setSideHidden((v) => {
+        try {
+          localStorage.setItem(SIDEBAR_KEY, v ? "0" : "1");
+        } catch {
+          /* ignore */
+        }
+        return !v;
+      });
+    } else setNavOpen(true);
+  };
+
+  // bricks the person may add customers / plan in: a rep's own; a manager's team; Admin: all
+  const workBricks = role === "Admin" ? bricks.map((b) => b.name) : user.assignedBricks;
+  const navItems: SidebarItem[] = tabs.map((t) => ({
+    id: t.id,
+    label: t.label(user),
+    hint: t.hint(user),
+    icon: t.icon,
+    group: t.group,
+    count: t.id === "customers" ? customers.filter((c) => c.active).length : undefined,
+  }));
+  const active = navItems.find((i) => i.id === activeTab);
+  const initials = user.displayName
+    .split(" ")
+    .map((n) => n[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
+  return (
+    <div className="min-h-screen bg-background text-foreground flex flex-col font-sans" dir="ltr">
+      <header className="sticky top-0 z-30 border-b bg-card/90 backdrop-blur-md px-3 sm:px-6 py-2" style={{ paddingTop: "max(0.5rem, env(safe-area-inset-top))" }}>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={toggleNav}
+              className="flex size-10 shrink-0 items-center justify-center rounded-lg border bg-card hover:bg-muted cursor-pointer"
+              aria-label="Open or close the menu"
+            >
+              <Menu className="size-5" />
+            </button>
+            <img src={logo} alt="Larenex CRM" className="h-9 sm:h-10 w-auto object-contain" />
+            {companyName && companyName !== "Larenex CRM" && (
+              <div className="hidden sm:block border-l pl-3 text-xs font-bold text-muted-foreground truncate">{companyName}</div>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {can(role, "make_visits") && (
+              <VisitWidget
+                userId={user.id}
+                isRep={role === "Medical Rep"}
+                customers={customers}
+                products={products}
+                staff={staff}
+                managerId={user.managerId}
+                onChanged={() => setVisitTick((t) => t + 1)}
+              />
+            )}
+            <div className="flex items-center gap-1.5 bg-muted/40 pl-2 pr-1 py-0.5 rounded-full border">
+              <div className="size-6 rounded-full bg-primary text-primary-foreground font-black text-[10px] flex items-center justify-center">{initials}</div>
+              <div className="hidden lg:block text-left">
+                <span className="font-bold block text-[11px] leading-tight">{user.displayName}</span>
+                <span className="text-[9px] text-muted-foreground block">{role}</span>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void staffAuthService.signOut()}
+                className="size-7 p-0 rounded-full text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                title="Sign out"
+              >
+                <LogOut className="size-3.5" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div className="flex flex-1 w-full min-w-0">
+        <AppSidebar items={navItems} activeId={activeTab} onSelect={selectTab} mobileOpen={navOpen} onMobileClose={() => setNavOpen(false)} hidden={sideHidden} />
+        <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto p-3.5 sm:p-5 space-y-4">
+          <div className="flex items-center justify-between flex-wrap gap-2 border-b pb-2">
+            <div className="min-w-0">
+              {active?.group && <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{active.group}</div>}
+              <h2 className="text-base sm:text-lg font-black tracking-tight leading-tight">{active?.label ?? ""}</h2>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading} className="text-xs font-semibold gap-1.5 h-8">
+              <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+            </Button>
+          </div>
+
+          {!activeTab && <div className="py-16 text-center text-sm text-muted-foreground">Your role has no screens yet. Contact your Admin.</div>}
+          {activeTab === "overview" && <OverviewTab key={visitTick} customers={customers} products={products} staff={staff} />}
+          {activeTab === "customers" && (
+            <CustomersTab customers={customers} products={products} bricks={workBricks} canEdit={can(role, "edit_customers")} onChanged={() => void load()} />
+          )}
+          {activeTab === "plan" && <WeeklyPlanTab key={visitTick} role={role} customers={customers} bricks={user.assignedBricks} />}
+          {activeTab === "visits" && <VisitsTab customers={customers} products={products} staff={staff} refreshKey={visitTick} />}
+          {activeTab === "attendance" && <AttendanceTab customers={customers} staff={staff} />}
+          {activeTab === "activities" && (
+            <ActivitiesTab
+              userId={user.id}
+              userName={user.displayName}
+              canRequest={can(role, "request_activities")}
+              canApprove={can(role, "approve_activities")}
+              bricks={user.assignedBricks}
+              customers={customers}
+              products={products}
+            />
+          )}
+          {activeTab === "samples" && <SamplesTab userId={user.id} canManage={can(role, "manage_samples")} products={products} staff={staff} customers={customers} />}
+          {activeTab === "users" && <AdminUsersTab currentUserId={user.id} bricks={bricks} />}
+          {activeTab === "setup" && <SetupTab bricks={bricks} products={products} companyName={companyName} onChanged={() => void load()} />}
+        </main>
+      </div>
+      <Toaster position="bottom-right" richColors />
+    </div>
+  );
+}
+
+function NotConfigured() {
+  return (
+    <div className="min-h-screen flex items-center justify-center p-6">
+      <div className="max-w-md space-y-4 rounded-2xl border bg-card p-6 text-center shadow-sm">
+        <img src={logo} alt="Larenex CRM" className="mx-auto h-20 w-auto" />
+        <h1 className="text-lg font-black">Connect Larenex to its database</h1>
+        <p className="text-xs text-muted-foreground">
+          Create a Supabase project, run the migration in <code>supabase/migrations</code>, then copy <code>.env.example</code> to <code>.env.local</code> and set{" "}
+          <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code>. See README.md.
+        </p>
+      </div>
+    </div>
+  );
+}

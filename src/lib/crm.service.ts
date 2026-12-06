@@ -1,0 +1,232 @@
+/**
+ * Data access for Larenex CRM. Reads are limited by Row Level Security (role, team, bricks);
+ * visit and activity decisions go through database functions.
+ */
+import { need, cleanError } from "./supabase";
+import type { Activity, ActivityStatus, Brick, Customer, Product, SampleMove, StaffLite, Visit, VisitOutcome } from "./crm.types";
+
+const fail = (error: { message?: string } | null) => {
+  if (error) throw new Error(cleanError(error.message));
+};
+
+export interface GeoFix {
+  lat: number;
+  lng: number;
+  accuracy: number;
+}
+
+/** Current device position, or null if refused / unavailable (the visit is still saved, but flagged). */
+export function getCurrentPosition(timeoutMs = 12000): Promise<GeoFix | null> {
+  return new Promise((resolve) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) return resolve(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: Math.round(pos.coords.accuracy) }),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 60000 }
+    );
+  });
+}
+
+export function mapsLink(lat: number | null, lng: number | null): string | null {
+  return lat !== null && lng !== null ? `https://www.google.com/maps?q=${lat},${lng}` : null;
+}
+
+/** Distance in meters between two points (haversine). */
+export function distanceM(aLat: number, aLng: number, bLat: number, bLng: number): number {
+  const R = 6371000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(bLat - aLat);
+  const dLng = toRad(bLng - aLng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(h)));
+}
+
+export function visitMinutes(v: Pick<Visit, "check_in_at" | "check_out_at">, now = Date.now()): number {
+  const end = v.check_out_at ? Date.parse(v.check_out_at) : now;
+  return Math.max(0, Math.round((end - Date.parse(v.check_in_at)) / 60000));
+}
+
+export function formatMinutes(m: number): string {
+  return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m` : `${m}m`;
+}
+
+// ---------------------------------------------------------------- setup: bricks, products, settings, staff
+
+export const setupService = {
+  async bricks(): Promise<Brick[]> {
+    const { data, error } = await need().from("lx_bricks").select("name, region, sector").order("region").order("name");
+    fail(error);
+    return (data as Brick[]) || [];
+  },
+  async saveBrick(b: Brick, oldName?: string): Promise<void> {
+    const db = need().from("lx_bricks");
+    const { error } = oldName ? await db.update(b).eq("name", oldName) : await db.insert(b);
+    fail(error);
+  },
+  async deleteBrick(name: string): Promise<void> {
+    const { error } = await need().from("lx_bricks").delete().eq("name", name);
+    if (error?.message?.includes("foreign key")) throw new Error("Customers still use this brick. Move them first.");
+    fail(error);
+  },
+
+  async products(): Promise<Product[]> {
+    const { data, error } = await need().from("lx_products").select("*").order("is_competitor").order("name");
+    fail(error);
+    return (data as Product[]) || [];
+  },
+  async saveProduct(p: Omit<Product, "id"> & { id?: string }): Promise<void> {
+    const { id, ...row } = p;
+    const db = need().from("lx_products");
+    const { error } = id ? await db.update(row).eq("id", id) : await db.insert(row);
+    fail(error);
+  },
+
+  async companyName(): Promise<string | null> {
+    const { data } = await need().from("lx_settings").select("company_name").maybeSingle();
+    return (data as any)?.company_name || null;
+  },
+  async saveCompanyName(name: string): Promise<void> {
+    const { error } = await need().from("lx_settings").update({ company_name: name, updated_at: new Date().toISOString() }).eq("id", true);
+    fail(error);
+  },
+
+  /** Staff the signed-in person may see (self, team, own manager; everyone for company-wide roles). */
+  async staff(): Promise<StaffLite[]> {
+    const { data, error } = await need().from("lx_staff").select("user_id, display_name, role, manager_id, bricks, active").order("display_name");
+    fail(error);
+    return (data as StaffLite[]) || [];
+  },
+};
+
+// ---------------------------------------------------------------- customers
+
+export const customerService = {
+  async list(): Promise<Customer[]> {
+    const { data, error } = await need().from("lx_customers").select("*").order("name").limit(10000);
+    fail(error);
+    return (data as Customer[]) || [];
+  },
+  async save(c: Partial<Customer> & Pick<Customer, "customer_type" | "name" | "brick">): Promise<Customer> {
+    const { id } = c;
+    const keys = ["customer_type", "name", "specialty", "class", "brick", "address", "phone", "lat", "lng", "monthly_target", "notes", "active"] as const;
+    const payload: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    for (const k of keys) if (c[k] !== undefined) payload[k] = c[k];
+    const db = need().from("lx_customers");
+    const { data, error } = id ? await db.update(payload).eq("id", id).select().single() : await db.insert(payload).select().single();
+    fail(error);
+    return data as Customer;
+  },
+};
+
+// ---------------------------------------------------------------- visits
+
+export const visitService = {
+  async open(userId: string): Promise<Visit | null> {
+    const { data, error } = await need().from("lx_visits").select("*").eq("user_id", userId).is("check_out_at", null).maybeSingle();
+    fail(error);
+    return (data as Visit) || null;
+  },
+
+  async start(p: { customerId?: string | null; placeName?: string; fix: GeoFix | null; planEntryId?: string | null; jointWith?: string | null }): Promise<Visit> {
+    const { data, error } = await need().rpc("lx_visit_start", {
+      p_customer_id: p.customerId || null,
+      p_place_name: p.placeName || null,
+      p_lat: p.fix?.lat ?? null,
+      p_lng: p.fix?.lng ?? null,
+      p_accuracy: p.fix?.accuracy ?? null,
+      p_plan_entry_id: p.planEntryId || null,
+      p_joint_with: p.jointWith || null,
+    });
+    fail(error);
+    return data as Visit;
+  },
+
+  async end(p: {
+    fix: GeoFix | null;
+    products: string[];
+    feedback: string;
+    nextStep: string;
+    outcome: VisitOutcome | null;
+    samples: { product_id: string; qty: number }[];
+  }): Promise<Visit> {
+    const { data, error } = await need().rpc("lx_visit_end", {
+      p_lat: p.fix?.lat ?? null,
+      p_lng: p.fix?.lng ?? null,
+      p_accuracy: p.fix?.accuracy ?? null,
+      p_products: p.products,
+      p_feedback: p.feedback || null,
+      p_next_step: p.nextStep || null,
+      p_outcome: p.outcome,
+      p_samples: p.samples.filter((s) => s.qty > 0),
+    });
+    fail(error);
+    return data as Visit;
+  },
+
+  /** Visits that started in [from, to). */
+  async list(from: Date, to: Date): Promise<Visit[]> {
+    const { data, error } = await need()
+      .from("lx_visits")
+      .select("*")
+      .gte("check_in_at", from.toISOString())
+      .lt("check_in_at", to.toISOString())
+      .order("check_in_at", { ascending: false })
+      .limit(10000);
+    fail(error);
+    return (data as Visit[]) || [];
+  },
+};
+
+// ---------------------------------------------------------------- samples
+
+export const sampleService = {
+  async moves(): Promise<SampleMove[]> {
+    const { data, error } = await need().from("lx_sample_ledger").select("*").order("created_at", { ascending: false }).limit(10000);
+    fail(error);
+    return (data as SampleMove[]) || [];
+  },
+  async adminMove(p: { repId: string; productId: string; qty: number; reason: "issued" | "returned" | "correction"; note?: string; byUserId: string }): Promise<void> {
+    const { error } = await need().from("lx_sample_ledger").insert({
+      rep_id: p.repId,
+      product_id: p.productId,
+      qty: p.qty,
+      reason: p.reason,
+      note: p.note || null,
+      created_by: p.byUserId,
+    });
+    fail(error);
+  },
+};
+
+/** Balance per rep and product. */
+export function sampleBalances(moves: SampleMove[]): Map<string, Map<string, number>> {
+  const m = new Map<string, Map<string, number>>();
+  for (const mv of moves) {
+    const rep = m.get(mv.rep_id) || new Map<string, number>();
+    rep.set(mv.product_id, (rep.get(mv.product_id) || 0) + mv.qty);
+    m.set(mv.rep_id, rep);
+  }
+  return m;
+}
+
+// ---------------------------------------------------------------- activities
+
+export const activityService = {
+  async list(): Promise<Activity[]> {
+    const { data, error } = await need().from("lx_activities").select("*").order("planned_date", { ascending: false }).limit(5000);
+    fail(error);
+    return (data as Activity[]) || [];
+  },
+  async request(a: Pick<Activity, "activity_type" | "title" | "brick" | "customer_id" | "planned_date" | "products" | "expected_attendees" | "budget"> & { requested_by_name: string }): Promise<void> {
+    const { error } = await need().from("lx_activities").insert(a);
+    fail(error);
+  },
+  async decide(id: string, decision: "approved" | "rejected", note?: string): Promise<void> {
+    const { error } = await need().rpc("lx_activity_decide", { p_id: id, p_decision: decision, p_note: note || null });
+    fail(error);
+  },
+  async close(id: string, status: Extract<ActivityStatus, "done" | "cancelled">, attendees?: number | null, note?: string): Promise<void> {
+    const { error } = await need().rpc("lx_activity_close", { p_id: id, p_status: status, p_attendees: attendees ?? null, p_note: note || null });
+    fail(error);
+  },
+};

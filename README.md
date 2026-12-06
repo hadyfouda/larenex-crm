@@ -1,0 +1,66 @@
+# Larenex CRM
+
+Field force CRM for pharmaceutical companies: medical reps, managers and the hierarchy between them,
+customers (doctors, pharmacies, hospitals), weekly plans, GPS visits with call reports, samples and field activities.
+
+Built with React 19, Vite, Tailwind, Supabase (Auth, Postgres with Row Level Security, Edge Functions) and Capacitor for Android.
+
+## Roles
+
+| Role | What they do |
+| --- | --- |
+| Admin | Users and hierarchy, products, bricks, samples, company settings. Sees everything. |
+| Medical Rep | Customers in their bricks, weekly plan, GPS visits with call reports, samples in hand, activity requests. |
+| District Manager | Approves reps' plans and activities, sees team visits and field days, can join double visits. |
+| Line Sales Manager | Leads District Managers and their teams (everyone below them). |
+| Product Manager | Company-wide visits and product / competitor feedback. Read-only. |
+| Business Unit | Company-wide KPIs, plans and field days. Read-only. |
+
+Each person has a manager (`lx_staff.manager_id`). A manager sees everyone below them, at any depth.
+Reps have bricks; a manager works in the bricks of their whole team.
+
+## Screens
+
+- **Overview**: visits this month, coverage against each customer's monthly target, class A coverage, plan done this week, products discussed, team table.
+- **Customers**: doctors / pharmacies / hospitals with class A/B/C and visits-per-month target, coverage this month, last visits, Excel export.
+- **Weekly Plan**: the rep plans customers per day and sends it to their manager, who approves or returns it. Visits are matched to the plan (plan vs. actual).
+- **Visits**: GPS check-in at the customer, then check-out with outcome, products discussed (ours and competitors), samples given, feedback and next step. Flags: no GPS, far from the customer's saved location, not checked out, under 3 minutes.
+- **Field Days**: per person per day, first check-in, last check-out, number of visits, time in visits, GPS flags.
+- **Activities**: round tables, medical days, pharmacy days, conferences, lectures. Rep requests, manager approves, outcome is reported.
+- **Samples**: Admin issues samples to reps; reps hand them out at the end of a visit; balance per rep and product.
+- **Users & Hierarchy**, **Setup** (company name, products, bricks with Excel import).
+
+## Set up
+
+1. Create a new Supabase project for Larenex.
+2. Run `supabase/migrations/20261206000000_larenex_init.sql` (Supabase SQL editor, or `supabase db push`).
+3. Deploy the staff admin function: `supabase functions deploy lx-staff-admin`.
+   Optional secrets: `ALLOWED_ORIGINS` (comma separated site URLs), `ALLOWED_EMAIL_DOMAIN` (e.g. `company.com`).
+4. Create the first Admin: add a user in Supabase Dashboard → Authentication → Users, then run:
+   ```sql
+   insert into public.lx_staff (user_id, email, display_name, role)
+   select id, email, 'Your Name', 'Admin' from auth.users where email = 'you@company.com';
+   ```
+5. Copy `.env.example` to `.env.local` and fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+6. Run it:
+   ```bash
+   npm install
+   npm run dev
+   ```
+7. Sign in as the Admin, then in **Setup** add bricks and products, and in **Users & Hierarchy** add managers first, then reps.
+
+## Android
+
+```bash
+npx cap add android   # first time only
+npm run cap:sync
+npm run cap:open      # build the APK from Android Studio
+```
+
+The app asks for location permission for GPS visits.
+
+## Deploy (GitHub Pages)
+
+`.github/workflows/deploy.yml` builds and publishes on every push to `main`
+(if the folder is missing, copy `setup/github-pages-deploy.yml` to `.github/workflows/deploy.yml`).
+Set repository variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`, and choose **GitHub Actions** as the Pages source.
