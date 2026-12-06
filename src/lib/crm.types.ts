@@ -68,6 +68,16 @@ export interface Product {
   category: string;
   unit_price: number | null;
   active: boolean;
+  /** the product's line (lx_lines.id) */
+  line_id?: string | null;
+  /** product code as written in the sales report */
+  code?: string;
+}
+
+export interface Line {
+  id: string;
+  name: string;
+  active: boolean;
 }
 
 export interface Brick {
@@ -186,4 +196,5 @@ export interface StaffLite {
   bricks: string[];
   active: boolean;
   line?: string | null;
+  email?: string;
 }

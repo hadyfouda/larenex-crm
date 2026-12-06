@@ -1,18 +1,19 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Briefcase, Building2, ClipboardCheck, LifeBuoy, MapPinned, Pencil, Pill, Plus, Trash2, Upload } from "lucide-react";
+import { Briefcase, Building2, ClipboardCheck, Layers, LifeBuoy, MapPinned, Pencil, Pill, Plus, Trash2, Upload } from "lucide-react";
 import * as XLSX from "xlsx";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { setupService } from "@/lib/crm.service";
-import type { Brick, Product } from "@/lib/crm.types";
+import type { Brick, Line, Product } from "@/lib/crm.types";
 
 interface Props {
   companyId: string;
   bricks: Brick[];
   products: Product[];
+  lines: Line[];
   companyName: string;
   adminFieldWork: boolean;
   minVisitProducts: number;
@@ -22,7 +23,7 @@ interface Props {
 type ProductDraft = Omit<Product, "id"> & { id?: string };
 
 /** Admin setup: company name, products (ours and competitors) and territories (bricks). */
-export function SetupTab({ companyId, bricks, products, companyName, adminFieldWork, minVisitProducts, onChanged }: Props) {
+export function SetupTab({ companyId, bricks, products, lines, companyName, adminFieldWork, minVisitProducts, onChanged }: Props) {
   const [supportLog, setSupportLog] = useState<Awaited<ReturnType<typeof setupService.supportLog>>>([]);
   useEffect(() => {
     void setupService.supportLog(companyId).then(setSupportLog).catch(() => setSupportLog([]));
@@ -31,6 +32,10 @@ export function SetupTab({ companyId, bricks, products, companyName, adminFieldW
   const [minProducts, setMinProducts] = useState(String(minVisitProducts));
   useEffect(() => setMinProducts(String(minVisitProducts)), [minVisitProducts]);
   const [product, setProduct] = useState<ProductDraft | null>(null);
+  const [lineDraft, setLineDraft] = useState<{ id?: string; name: string; active: boolean } | null>(null);
+  const [lineFilter, setLineFilter] = useState<string>("all");
+  const lineName = (id?: string | null) => lines.find((l) => l.id === id)?.name || "";
+  const shownProducts = products.filter((p) => lineFilter === "all" || (lineFilter === "none" ? !p.line_id : p.line_id === lineFilter));
   const [brick, setBrick] = useState<{ b: Brick; old?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [brickQ, setBrickQ] = useState("");
@@ -159,17 +164,82 @@ export function SetupTab({ companyId, bricks, products, companyName, adminFieldW
       <section className="space-y-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-sm font-bold">
+            <Layers className="size-4 text-brand" /> Lines
+          </div>
+          <Button size="sm" className="h-8 gap-1.5 text-xs font-bold" onClick={() => setLineDraft({ name: "", active: true })}>
+            <Plus className="size-3.5" /> New line
+          </Button>
+        </div>
+        <p className="max-w-2xl text-xs text-muted-foreground">
+          Group your products into lines (e.g. Cardio line, Diabetes line). Give each rep a line in <b>Users &amp; Hierarchy</b>: the rep then reports visits and gets
+          sales targets for that line&apos;s products.
+        </p>
+        {lines.length === 0 ? (
+          <div className="rounded-xl border border-dashed bg-card p-5 text-center text-xs text-muted-foreground">No lines yet. Without lines every rep works on all your products.</div>
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {lines.map((l) => {
+              const prods = products.filter((p) => p.line_id === l.id && !p.is_competitor);
+              return (
+                <div key={l.id} className={`rounded-xl border bg-card p-3 ${l.active ? "" : "opacity-50"}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <button type="button" className="text-left cursor-pointer" onClick={() => setLineFilter(l.id)}>
+                      <div className="text-sm font-bold">{l.name}</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {prods.length} product{prods.length === 1 ? "" : "s"}
+                        {l.active ? "" : " · inactive"}
+                      </div>
+                    </button>
+                    <Button variant="ghost" size="sm" className="h-7 px-2" onClick={() => setLineDraft({ id: l.id, name: l.name, active: l.active })}>
+                      <Pencil className="size-3.5" />
+                    </Button>
+                  </div>
+                  {prods.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {prods.map((p) => (
+                        <span key={p.id} className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold">
+                          {p.name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-2">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5 text-sm font-bold">
             <Pill className="size-4 text-brand" /> Products
           </div>
-          <Button size="sm" className="h-8 gap-1.5 text-xs font-bold" onClick={() => setProduct({ name: "", company: "", is_competitor: false, is_gift: false, category: "", unit_price: null, active: true })}>
+          <Button size="sm" className="h-8 gap-1.5 text-xs font-bold" onClick={() => setProduct({ name: "", company: "", is_competitor: false, is_gift: false, category: "", unit_price: null, active: true, code: "", line_id: lineFilter !== "all" && lineFilter !== "none" ? lineFilter : null })}>
             <Plus className="size-3.5" /> New product
           </Button>
         </div>
+        {lines.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {[{ id: "all", name: "All" }, ...lines, { id: "none", name: "No line" }].map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                onClick={() => setLineFilter(l.id)}
+                className={`rounded-full border px-3 py-1 text-[11px] font-semibold cursor-pointer ${lineFilter === l.id ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted"}`}
+              >
+                {l.name}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="overflow-x-auto rounded-xl border bg-card">
           <table className="w-full text-xs">
             <thead className="bg-muted/40 text-muted-foreground">
               <tr className="text-left">
                 <th className="p-2.5 font-semibold">Product</th>
+                <th className="p-2.5 font-semibold">Code</th>
+                <th className="p-2.5 font-semibold">Line</th>
                 <th className="p-2.5 font-semibold">Company</th>
                 <th className="p-2.5 font-semibold">Category</th>
                 <th className="p-2.5 font-semibold">Price</th>
@@ -178,20 +248,22 @@ export function SetupTab({ companyId, bricks, products, companyName, adminFieldW
               </tr>
             </thead>
             <tbody>
-              {products.length === 0 && (
+              {shownProducts.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="p-6 text-center text-muted-foreground">
+                  <td colSpan={8} className="p-6 text-center text-muted-foreground">
                     Add your products, and the competitor products reps should report on.
                   </td>
                 </tr>
               )}
-              {products.map((p) => (
+              {shownProducts.map((p) => (
                 <tr key={p.id} className={`border-t ${p.active ? "" : "opacity-50"}`}>
                   <td className="p-2.5 font-semibold">
                     {p.name}
                     {p.is_competitor && <span className="ml-1.5 rounded bg-accent px-1.5 py-0.5 text-[9px] font-bold text-accent-foreground">Competitor</span>}
                     {p.is_gift && <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">Gift</span>}
                   </td>
+                  <td className="p-2.5 font-mono text-[11px]">{p.code || "—"}</td>
+                  <td className="p-2.5">{p.is_competitor ? "—" : lineName(p.line_id) || <span className="text-muted-foreground">No line</span>}</td>
                   <td className="p-2.5">{p.company}</td>
                   <td className="p-2.5">{p.category}</td>
                   <td className="p-2.5 font-mono">{p.unit_price ?? "—"}</td>
@@ -280,6 +352,28 @@ export function SetupTab({ companyId, bricks, products, companyName, adminFieldW
                 <Input value={product.name} onChange={(e) => setProduct({ ...product, name: e.target.value })} className="h-10 text-xs" />
               </div>
               <div className="space-y-1">
+                <Label className="text-xs">Product code (as in the sales report)</Label>
+                <Input value={product.code || ""} onChange={(e) => setProduct({ ...product, code: e.target.value })} className="h-10 text-xs" placeholder="e.g. OFP-CD-0284" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Line</Label>
+                <select
+                  value={product.line_id || ""}
+                  disabled={product.is_competitor}
+                  onChange={(e) => setProduct({ ...product, line_id: e.target.value || null })}
+                  className="h-10 w-full rounded-md border bg-background px-2 text-xs disabled:opacity-50"
+                >
+                  <option value="">No line</option>
+                  {lines
+                    .filter((l) => l.active || l.id === product.line_id)
+                    .map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div className="space-y-1">
                 <Label className="text-xs">Company</Label>
                 <Input value={product.company} onChange={(e) => setProduct({ ...product, company: e.target.value })} className="h-10 text-xs" />
               </div>
@@ -312,7 +406,42 @@ export function SetupTab({ companyId, bricks, products, companyName, adminFieldW
               disabled={busy || !product?.name.trim()}
               className="font-bold"
               onClick={async () => {
-                if (product && (await run(() => setupService.saveProduct({ ...product, name: product.name.trim() }), "Product saved"))) setProduct(null);
+                if (product && (await run(() => setupService.saveProduct({ ...product, name: product.name.trim(), code: (product.code || "").trim(), line_id: product.is_competitor ? null : product.line_id || null }), "Product saved")))
+                  setProduct(null);
+              }}
+            >
+              Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!lineDraft} onOpenChange={(o) => !o && setLineDraft(null)}>
+        <DialogContent className="max-w-sm" dir="ltr">
+          <DialogHeader>
+            <DialogTitle>{lineDraft?.id ? "Edit line" : "New line"}</DialogTitle>
+            <DialogDescription>Renaming a line keeps its products and moves its reps with it.</DialogDescription>
+          </DialogHeader>
+          {lineDraft && (
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Line name *</Label>
+                <Input value={lineDraft.name} onChange={(e) => setLineDraft({ ...lineDraft, name: e.target.value })} className="h-10 text-xs" placeholder="e.g. Cardio line" autoFocus />
+              </div>
+              <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" checked={lineDraft.active} onChange={(e) => setLineDraft({ ...lineDraft, active: e.target.checked })} /> Active
+              </label>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setLineDraft(null)} disabled={busy}>
+              Cancel
+            </Button>
+            <Button
+              disabled={busy || !lineDraft?.name.trim()}
+              className="font-bold"
+              onClick={async () => {
+                if (lineDraft && (await run(() => setupService.saveLine(lineDraft), "Line saved"))) setLineDraft(null);
               }}
             >
               Save

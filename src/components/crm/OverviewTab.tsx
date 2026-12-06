@@ -9,7 +9,7 @@ import type { Customer, Product, StaffLite, Visit } from "@/lib/crm.types";
 import { Stat } from "./CustomersTab";
 import { visitFlags } from "./VisitsTab";
 import { AchievementDonut } from "./AchievementDonut";
-import { quarterOf, salesService, totals, type SalesRow } from "@/lib/sales.service";
+import { buildSalesLines, quarterOf, salesService, totals, type SalesRow, type SalesTarget } from "@/lib/sales.service";
 import { todayCairo } from "@/lib/weekly-plan.service";
 
 interface Props {
@@ -25,7 +25,8 @@ const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 
 export function OverviewTab({ customers, products, staff, showSales, salesScope = "Your team" }: Props) {
   const [visits, setVisits] = useState<Visit[]>([]);
-  const [sales, setSales] = useState<SalesRow[]>([]);
+  const [salesRaw, setSalesRaw] = useState<{ s: SalesRow[]; t: SalesTarget[] }>({ s: [], t: [] });
+  const sales = useMemo(() => buildSalesLines(salesRaw.s, salesRaw.t, products), [salesRaw, products]);
   const [salesAt, setSalesAt] = useState(new Date());
   const [plans, setPlans] = useState<WeeklyPlan[]>([]);
   const [loading, setLoading] = useState(true);
@@ -40,11 +41,15 @@ export function OverviewTab({ customers, products, staff, showSales, salesScope 
       const [v, p, s] = await Promise.all([
         visitService.list(from, to),
         weeklyPlanService.list(currentWeekStart()),
-        showSales ? salesService.list(`${year}-01-01`, `${year}-12-01`).catch(() => [] as SalesRow[]) : Promise.resolve([] as SalesRow[]),
+        showSales
+          ? Promise.all([salesService.list(`${year}-01-01`, `${year}-12-01`), salesService.targets(Number(year))])
+              .then(([s, t]) => ({ s, t }))
+              .catch(() => ({ s: [] as SalesRow[], t: [] as SalesTarget[] }))
+          : Promise.resolve({ s: [] as SalesRow[], t: [] as SalesTarget[] }),
       ]);
       setVisits(v);
       setPlans(p);
-      setSales(s);
+      setSalesRaw(s);
       setSalesAt(new Date());
     } catch (e: any) {
       toast.error(e?.message || "Could not load the dashboard");
@@ -135,8 +140,8 @@ export function OverviewTab({ customers, products, staff, showSales, salesScope 
         const ytd = totals(sales);
         return (
           <div className="grid gap-3 md:grid-cols-2">
-            <AchievementDonut title="Current Quarter Achievement" subtitle={`${mon(qa)}–${mon(qb)} ${y} · ${salesScope}`} sales={q.sales_value} target={q.target_value} asOf={salesAt} />
-            <AchievementDonut title="YTD Achievement" subtitle={`Jan–Dec ${y} · ${salesScope}`} sales={ytd.sales_value} target={ytd.target_value} asOf={salesAt} />
+            <AchievementDonut title="Current Quarter Achievement" subtitle={`${mon(qa)}–${mon(qb)} ${y} · ${salesScope}`} sales={q.sales_units} target={q.target_units} asOf={salesAt} />
+            <AchievementDonut title="YTD Achievement" subtitle={`Jan–Dec ${y} · ${salesScope}`} sales={ytd.sales_units} target={ytd.target_units} asOf={salesAt} />
           </div>
         );
       })()}

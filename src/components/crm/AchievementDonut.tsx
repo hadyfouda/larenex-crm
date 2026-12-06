@@ -33,10 +33,10 @@ export function AchievementDonut({ title, subtitle, sales, target, asOf }: { tit
           </div>
           <div className="mt-2 flex justify-center gap-4 text-[11px] text-muted-foreground">
             <span className="flex items-center gap-1">
-              <span className="size-2.5 rounded-full" style={{ background: ACHIEVED }} /> Sales {money(sales)}
+              <span className="size-2.5 rounded-full" style={{ background: ACHIEVED }} /> Sales {money(sales)} units
             </span>
             <span className="flex items-center gap-1">
-              <span className="size-2.5 rounded-full" style={{ background: REMAINING }} /> Target {money(target)}
+              <span className="size-2.5 rounded-full" style={{ background: REMAINING }} /> Target {money(target)} units
             </span>
           </div>
         </>

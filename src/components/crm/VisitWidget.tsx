@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import type { Coaching, Customer, ExtraReason, Product, StaffLite, Visit, VisitOutcome } from "@/lib/crm.types";
+import type { Coaching, Customer, ExtraReason, Line, Product, StaffLite, Visit, VisitOutcome } from "@/lib/crm.types";
 import { COACHING_LABEL, CUSTOMER_TYPE_LABEL, EXTRA_REASON_LABEL, OUTCOME_LABEL, VISIT_ACTIONS } from "@/lib/crm.types";
 import {
   formatMinutes,
@@ -28,6 +28,8 @@ interface VisitWidgetProps {
   onChanged?: () => void;
   /** company minimum of products per visit report */
   minProducts?: number;
+  /** company lines: a rep reports on the products of their own line */
+  lines?: Line[];
 }
 
 const OTHER = "__other__";
@@ -36,7 +38,7 @@ export const FAR_FROM_CUSTOMER_M = 300;
 
 const field = "w-full h-10 rounded-md border bg-background px-2 text-xs";
 
-export function VisitWidget({ userId, isRep, customers, products, staff, managerId, onChanged, minProducts = 1 }: VisitWidgetProps) {
+export function VisitWidget({ userId, isRep, customers, products, staff, managerId, onChanged, minProducts = 1, lines = [] }: VisitWidgetProps) {
   const [visit, setVisit] = useState<Visit | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState(false);
@@ -76,7 +78,11 @@ export function VisitWidget({ userId, isRep, customers, products, staff, manager
     return (q ? active.filter((c) => `${c.name} ${c.specialty} ${c.brick}`.toLowerCase().includes(q)) : active).slice(0, 300);
   }, [active, search]);
   const managers = staff.filter((s) => s.active && s.user_id !== userId && ["District Manager", "Line Sales Manager", "Admin"].includes(s.role));
-  const ours = products.filter((p) => p.active && !p.is_competitor && !p.is_gift);
+  const allOurs = products.filter((p) => p.active && !p.is_competitor && !p.is_gift);
+  const myLine = lines.find((l) => l.name === staff.find((s) => s.user_id === userId)?.line);
+  const lineOurs = myLine ? allOurs.filter((p) => p.line_id === myLine.id) : allOurs;
+  // fall back to every product when the line holds fewer products than a visit needs
+  const ours = lineOurs.length >= Math.max(1, minProducts) ? lineOurs : allOurs;
   const competitors = products.filter((p) => p.active && p.is_competitor && !p.is_gift);
   const gifts = products.filter((p) => p.active && p.is_gift);
   const visitCustomer = visit?.customer_id ? customers.find((c) => c.id === visit.customer_id) : undefined;

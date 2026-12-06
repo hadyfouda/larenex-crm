@@ -26,7 +26,7 @@ import { isSupabaseConfigured } from "@/lib/supabase";
 import { staffAuthService, type StaffUser } from "@/lib/staff-auth.service";
 import { can, type Capability } from "@/lib/permissions";
 import { customerService, setupService } from "@/lib/crm.service";
-import type { Brick, Customer, Product, StaffLite } from "@/lib/crm.types";
+import type { Brick, Customer, Line, Product, StaffLite } from "@/lib/crm.types";
 import { CorporateLoginScreen, ForcePasswordChangeScreen } from "@/components/auth/CorporateLoginScreen";
 import { AppSidebar, type SidebarItem } from "@/components/crm/AppSidebar";
 import { OverviewTab } from "@/components/crm/OverviewTab";
@@ -144,6 +144,7 @@ function Workspace({ user }: { user: StaffUser }) {
   const role = user.role;
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [lines, setLines] = useState<Line[]>([]);
   const [bricks, setBricks] = useState<Brick[]>([]);
   const [staff, setStaff] = useState<StaffLite[]>([]);
   const [companyName, setCompanyName] = useState("Larenex CRM");
@@ -208,13 +209,15 @@ function Workspace({ user }: { user: StaffUser }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [c, p, b, s, co] = await Promise.all([
+      const [c, p, b, s, co, ln] = await Promise.all([
         customerService.list(),
         setupService.products(),
         setupService.bricks(),
         setupService.staff(),
         setupService.company(user.companyId),
+        setupService.lines().catch(() => [] as Line[]),
       ]);
+      setLines(ln);
       setCustomers(c);
       setProducts(p);
       setBricks(b);
@@ -347,6 +350,7 @@ function Workspace({ user }: { user: StaffUser }) {
                 staff={staff}
                 managerId={user.managerId}
                 minProducts={minVisitProducts}
+                lines={lines}
                 onChanged={() => setVisitTick((t) => t + 1)}
               />
             )}
@@ -423,10 +427,10 @@ function Workspace({ user }: { user: StaffUser }) {
           )}
           {activeTab === "samples" && <SamplesTab userId={user.id} canManage={can(role, "manage_samples")} products={products} staff={staff} customers={customers} adminFieldWork={adminFieldWork} />}
           {activeTab === "kpis" && <KpiTab userId={user.id} role={role} customers={customers} staff={staff} />}
-          {activeTab === "sales" && <SalesTab userId={user.id} role={role} staff={staff} canImport={can(role, "import_sales")} />}
-          {activeTab === "users" && <AdminUsersTab currentUserId={user.id} bricks={bricks} />}
+          {activeTab === "sales" && <SalesTab userId={user.id} role={role} staff={staff} products={products} lines={lines} canImport={can(role, "import_sales")} />}
+          {activeTab === "users" && <AdminUsersTab currentUserId={user.id} bricks={bricks} lines={lines} />}
           {activeTab === "companies" && <CompaniesTab currentCompanyId={user.homeCompanyId} supportCompanyId={user.support?.companyId} onOpen={openCompany} />}
-          {activeTab === "setup" && <SetupTab companyId={user.companyId} bricks={bricks} products={products} companyName={companyName} adminFieldWork={adminFieldWork} minVisitProducts={minVisitProducts} onChanged={() => void load()} />}
+          {activeTab === "setup" && <SetupTab companyId={user.companyId} bricks={bricks} products={products} lines={lines} companyName={companyName} adminFieldWork={adminFieldWork} minVisitProducts={minVisitProducts} onChanged={() => void load()} />}
         </main>
       </div>
       <Toaster position="bottom-right" richColors />

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { type StaffRow } from "@/lib/staff-auth.service";
 import { STAFF_ROLES, ROLE_LABELS, roleNeedsBricks, roleHasManager, managerRolesFor, type StaffRole } from "@/lib/permissions";
-import type { Brick } from "@/lib/crm.types";
+import type { Brick, Line } from "@/lib/crm.types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,6 +15,8 @@ interface AdminUsersTabProps {
   currentUserId: string;
   /** territories defined under Setup */
   bricks: Brick[];
+  /** product lines defined under Setup */
+  lines?: Line[];
 }
 
 interface FormState {
@@ -52,7 +54,7 @@ export async function callAdmin(payload: Record<string, unknown>): Promise<any> 
   return data;
 }
 
-export function AdminUsersTab({ currentUserId, bricks }: AdminUsersTabProps) {
+export function AdminUsersTab({ currentUserId, bricks, lines = [] }: AdminUsersTabProps) {
   const [rows, setRows] = useState<StaffRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -310,8 +312,23 @@ export function AdminUsersTab({ currentUserId, bricks }: AdminUsersTabProps) {
             )}
 
             <div className="space-y-1">
-              <Label className="text-xs">Line / product line (optional)</Label>
-              <Input value={form.line} onChange={(e) => setForm({ ...form, line: e.target.value })} placeholder="e.g. Cardio line" className="h-10 text-xs" />
+              <Label className="text-xs">Line (optional)</Label>
+              {lines.length > 0 ? (
+                <select value={form.line} onChange={(e) => setForm({ ...form, line: e.target.value })} className={selectClass}>
+                  <option value="">No line (all products)</option>
+                  {lines
+                    .filter((l) => l.active || l.name === form.line)
+                    .map((l) => (
+                      <option key={l.id} value={l.name}>
+                        {l.name}
+                      </option>
+                    ))}
+                  {form.line && !lines.some((l) => l.name === form.line) && <option value={form.line}>{form.line} (not in Setup)</option>}
+                </select>
+              ) : (
+                <Input value={form.line} onChange={(e) => setForm({ ...form, line: e.target.value })} placeholder="Add lines in Setup first, or type one" className="h-10 text-xs" />
+              )}
+              <p className="text-[10px] text-muted-foreground">A rep reports visits and gets sales targets for the products of their line.</p>
             </div>
 
             <div className="space-y-1">

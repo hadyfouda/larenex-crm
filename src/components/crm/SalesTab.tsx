@@ -1,19 +1,36 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import * as XLSX from "xlsx";
-import { ChevronLeft, ChevronRight, Download, FileSpreadsheet, RefreshCw, TrendingUp, Upload } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, FileSpreadsheet, RefreshCw, Target, TrendingUp, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { todayCairo } from "@/lib/weekly-plan.service";
-import type { StaffLite } from "@/lib/crm.types";
-import { downloadSalesTemplate, parseSalesFile, quarterOf, ratio, salesService, totals, type SalesRow, type SalesTotals } from "@/lib/sales.service";
+import type { Line, Product, StaffLite } from "@/lib/crm.types";
+import {
+  downloadSalesTemplate,
+  downloadTargetsTemplate,
+  groupLines,
+  parseSalesFile,
+  parseTargetsFile,
+  quarterNo,
+  quarterOf,
+  ratio,
+  repProducts,
+  salesService,
+  totals,
+  type SalesLine,
+  type SalesTarget,
+  type SalesTotals,
+} from "@/lib/sales.service";
 import { AchievementDonut } from "./AchievementDonut";
 
 interface Props {
   userId: string;
   role: string;
   staff: StaffLite[];
+  products: Product[];
+  lines: Line[];
   canImport: boolean;
 }
 
@@ -34,29 +51,30 @@ function ratioTone(r: number) {
   return "text-red-600";
 }
 
-/** Sales vs. target per product, for the rep (own) or the manager (team). */
-export function SalesTab({ userId, role, staff, canImport }: Props) {
+/** Sales vs. target units per product, for the rep (own) or the manager (team). */
+export function SalesTab({ userId, role, staff, products, lines, canImport }: Props) {
   const thisMonth = `${todayCairo().slice(0, 7)}-01`;
   const [month, setMonth] = useState(thisMonth);
   const [period, setPeriod] = useState<Period>("month");
   const [repFilter, setRepFilter] = useState<string>("all");
-  const [rows, setRows] = useState<SalesRow[]>([]);
+  const [rows, setRows] = useState<SalesLine[]>([]);
   const [loading, setLoading] = useState(true);
   const [importOpen, setImportOpen] = useState(false);
+  const [targetsOpen, setTargetsOpen] = useState(false);
   const [loadedAt, setLoadedAt] = useState(new Date());
 
   const year = month.slice(0, 4);
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setRows(await salesService.list(`${year}-01-01`, `${year}-12-01`));
+      setRows(await salesService.lines(Number(year), products));
       setLoadedAt(new Date());
     } catch (e: any) {
       toast.error(e?.message || "Could not load sales");
     } finally {
       setLoading(false);
     }
-  }, [year]);
+  }, [year, products]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -68,44 +86,32 @@ export function SalesTab({ userId, role, staff, canImport }: Props) {
 
   const [qFrom, qTo] = quarterOf(month);
   const range: [string, string] = period === "month" ? [month, month] : period === "quarter" ? [qFrom, qTo] : [`${year}-01-01`, month];
-  const inRange = (r: SalesRow, [a, b]: [string, string]) => r.month >= a && r.month <= b;
+  const inRange = (r: SalesLine, [a, b]: [string, string]) => r.month >= a && r.month <= b;
   const periodRows = scoped.filter((r) => inRange(r, range));
   const t = totals(periodRows);
   const qTotals = totals(scoped.filter((r) => inRange(r, [qFrom, qTo])));
   const ytdTotals = totals(scoped.filter((r) => inRange(r, [`${year}-01-01`, `${year}-12-01`])));
 
-  const byProduct = useMemo(() => {
-    const m = new Map<string, SalesTotals & { code: string; name: string }>();
-    for (const r of periodRows) {
-      const key = (r.product_code || r.product_name).toLowerCase();
-      const cur = m.get(key) || { code: r.product_code || "", name: r.product_name, ...totals([]) };
-      const add = totals([cur, r]);
-      m.set(key, { ...cur, ...add });
-    }
-    return [...m.values()].sort((a, b) => b.sales_value - a.sales_value);
-  }, [periodRows]);
+  const byProduct = useMemo(
+    () => [...groupLines(periodRows, (l) => l.key).values()].filter((p) => p.sales_units || p.target_units).sort((a, b) => b.target_units - a.target_units || b.sales_units - a.sales_units),
+    [periodRows],
+  );
 
   const byRep = useMemo(() => {
-    const m = new Map<string, SalesRow[]>();
-    for (const r of rows.filter((x) => inRange(x, range))) m.set(r.rep_id, [...(m.get(r.rep_id) || []), r]);
-    return [...m.entries()].map(([id, rs]) => ({ id, name: names.get(id) || "Rep", ...totals(rs) })).sort((a, b) => ratio(b.sales_value, b.target_value) - ratio(a.sales_value, a.target_value));
+    const g = groupLines(rows.filter((x) => inRange(x, range)), (l) => l.rep_id);
+    return [...g.entries()].map(([id, v]) => ({ ...v, id, name: names.get(id) || "Rep" })).sort((a, b) => ratio(b.sales_units, b.target_units) - ratio(a.sales_units, a.target_units));
   }, [rows, range[0], range[1], names]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const periodText = period === "month" ? monthLabel(month) : period === "quarter" ? `${shortMonth(qFrom)}–${shortMonth(qTo)} ${year}` : `Jan–${shortMonth(month)} ${year}`;
-  const who = isRep ? "All your lines" : repFilter === "all" ? "Your team" : names.get(repFilter) || "Rep";
+  const periodText = period === "month" ? monthLabel(month) : period === "quarter" ? `Q${quarterNo(month)} ${year} (${shortMonth(qFrom)}–${shortMonth(qTo)})` : `Jan–${shortMonth(month)} ${year}`;
+  const who = isRep ? "All your products" : repFilter === "all" ? "Your team" : names.get(repFilter) || "Rep";
 
   const exportExcel = () => {
     const data = byProduct.map((p) => ({
       "Product code": p.code,
       "Product name": p.name,
+      "Target units": Number(p.target_units.toFixed(2)),
       "Sales units": Number(p.sales_units.toFixed(2)),
-      "Sales value": Number(p.sales_value.toFixed(2)),
-      "Target Unit": Number(p.target_units.toFixed(2)),
-      "Target value": Number(p.target_value.toFixed(2)),
-      Ratio: Number(ratio(p.sales_value, p.target_value).toFixed(2)),
-      "Sales points": Number(p.sales_points.toFixed(2)),
-      "Target points": Number(p.target_points.toFixed(2)),
-      "Points ratio": Number(ratio(p.sales_points, p.target_points).toFixed(2)),
+      Ratio: Number(ratio(p.sales_units, p.target_units).toFixed(2)),
     }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), "Sales");
@@ -160,6 +166,11 @@ export function SalesTab({ userId, role, staff, canImport }: Props) {
             </Button>
           )}
           {canImport && (
+            <Button variant="outline" size="sm" className="h-9 gap-1.5 text-xs font-bold" onClick={() => setTargetsOpen(true)}>
+              <Target className="size-3.5" /> Targets
+            </Button>
+          )}
+          {canImport && (
             <Button size="sm" className="h-9 gap-1.5 text-xs font-bold" onClick={() => setImportOpen(true)}>
               <Upload className="size-3.5" /> Import sales
             </Button>
@@ -167,16 +178,15 @@ export function SalesTab({ userId, role, staff, canImport }: Props) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Card label="Sales value" value={num(t.sales_value)} hint={`${num(t.sales_units, 2)} units`} />
-        <Card label="Target value" value={num(t.target_value)} hint={`${num(t.target_units, 2)} units`} />
-        <Card label="Achievement (value)" value={`${ratio(t.sales_value, t.target_value).toFixed(2)}%`} tone={ratioTone(ratio(t.sales_value, t.target_value))} hint={`Units ${ratio(t.sales_units, t.target_units).toFixed(1)}%`} />
-        <Card label="Achievement (points)" value={`${ratio(t.sales_points, t.target_points).toFixed(2)}%`} tone={ratioTone(ratio(t.sales_points, t.target_points))} hint={`${num(t.sales_points)} of ${num(t.target_points)}`} />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Card label="Target units" value={num(t.target_units)} hint={period === "month" ? "A third of the quarter's target" : undefined} />
+        <Card label="Sales units" value={num(t.sales_units)} />
+        <Card label="Achievement" value={`${ratio(t.sales_units, t.target_units).toFixed(2)}%`} tone={ratioTone(ratio(t.sales_units, t.target_units))} hint={t.target_units ? undefined : "No target for this period"} />
       </div>
 
       <div className="grid gap-3 md:grid-cols-2">
-        <AchievementDonut title="Current Quarter Achievement" subtitle={`${shortMonth(qFrom)}–${shortMonth(qTo)} ${year} · ${who}`} sales={qTotals.sales_value} target={qTotals.target_value} asOf={loadedAt} />
-        <AchievementDonut title="YTD Achievement" subtitle={`Jan–Dec ${year} · ${who}`} sales={ytdTotals.sales_value} target={ytdTotals.target_value} asOf={loadedAt} />
+        <AchievementDonut title="Current Quarter Achievement" subtitle={`Q${quarterNo(month)} ${year} · ${who}`} sales={qTotals.sales_units} target={qTotals.target_units} asOf={loadedAt} />
+        <AchievementDonut title="YTD Achievement" subtitle={`Jan–Dec ${year} · ${who}`} sales={ytdTotals.sales_units} target={ytdTotals.target_units} asOf={loadedAt} />
       </div>
 
       <div className="overflow-x-auto rounded-xl border bg-card">
@@ -186,32 +196,21 @@ export function SalesTab({ userId, role, staff, canImport }: Props) {
             <tr className="text-right">
               <th className="px-3 py-2 text-left font-semibold">Product code</th>
               <th className="px-3 py-2 text-left font-semibold">Product name</th>
-              <th className="px-2 py-2 font-semibold">Sales units</th>
-              <th className="px-2 py-2 font-semibold">Sales value</th>
-              <th className="px-2 py-2 font-semibold">Target unit</th>
-              <th className="px-2 py-2 font-semibold">Target value</th>
-              <th className="px-2 py-2 font-semibold">Ratio</th>
-              <th className="px-2 py-2 font-semibold">Sales points</th>
-              <th className="px-2 py-2 font-semibold">Target points</th>
+              <th className="px-3 py-2 font-semibold">Target units</th>
+              <th className="px-3 py-2 font-semibold">Sales units</th>
               <th className="px-3 py-2 font-semibold">Ratio</th>
             </tr>
           </thead>
           <tbody>
             {byProduct.map((p) => {
-              const rv = ratio(p.sales_value, p.target_value);
-              const rp = ratio(p.sales_points, p.target_points);
+              const r = ratio(p.sales_units, p.target_units);
               return (
                 <tr key={p.code + p.name} className="border-t text-right">
                   <td className="px-3 py-1.5 text-left font-mono text-[11px] text-muted-foreground">{p.code}</td>
                   <td className="px-3 py-1.5 text-left font-semibold">{p.name}</td>
-                  <td className="px-2 py-1.5">{num(p.sales_units, 2)}</td>
-                  <td className="px-2 py-1.5">{num(p.sales_value, 2)}</td>
-                  <td className="px-2 py-1.5">{num(p.target_units, 2)}</td>
-                  <td className="px-2 py-1.5">{num(p.target_value, 2)}</td>
-                  <td className={`px-2 py-1.5 font-bold ${ratioTone(rv)}`}>{rv.toFixed(2)}</td>
-                  <td className="px-2 py-1.5">{num(p.sales_points, 2)}</td>
-                  <td className="px-2 py-1.5">{num(p.target_points, 2)}</td>
-                  <td className={`px-3 py-1.5 font-bold ${ratioTone(rp)}`}>{p.target_points ? rp.toFixed(2) : "—"}</td>
+                  <td className="px-3 py-1.5">{num(p.target_units, 2)}</td>
+                  <td className="px-3 py-1.5">{num(p.sales_units, 2)}</td>
+                  <td className={`px-3 py-1.5 font-bold ${ratioTone(r)}`}>{p.target_units ? `${r.toFixed(2)}%` : "—"}</td>
                 </tr>
               );
             })}
@@ -220,20 +219,15 @@ export function SalesTab({ userId, role, staff, canImport }: Props) {
                 <td className="px-3 py-2 text-left" colSpan={2}>
                   Total
                 </td>
-                <td className="px-2 py-2">{num(t.sales_units, 2)}</td>
-                <td className="px-2 py-2">{num(t.sales_value, 2)}</td>
-                <td className="px-2 py-2">{num(t.target_units, 2)}</td>
-                <td className="px-2 py-2">{num(t.target_value, 2)}</td>
-                <td className={`px-2 py-2 ${ratioTone(ratio(t.sales_value, t.target_value))}`}>{ratio(t.sales_value, t.target_value).toFixed(2)}</td>
-                <td className="px-2 py-2">{num(t.sales_points, 2)}</td>
-                <td className="px-2 py-2">{num(t.target_points, 2)}</td>
-                <td className={`px-3 py-2 ${ratioTone(ratio(t.sales_points, t.target_points))}`}>{t.target_points ? ratio(t.sales_points, t.target_points).toFixed(2) : "—"}</td>
+                <td className="px-3 py-2">{num(t.target_units, 2)}</td>
+                <td className="px-3 py-2">{num(t.sales_units, 2)}</td>
+                <td className={`px-3 py-2 ${ratioTone(ratio(t.sales_units, t.target_units))}`}>{t.target_units ? `${ratio(t.sales_units, t.target_units).toFixed(2)}%` : "—"}</td>
               </tr>
             )}
             {byProduct.length === 0 && (
               <tr>
-                <td colSpan={10} className="px-3 py-10 text-center text-muted-foreground">
-                  {loading ? "Loading…" : canImport ? "No sales for this period. Use Import sales to upload the monthly sales sheet." : "No sales for this period yet."}
+                <td colSpan={5} className="px-3 py-10 text-center text-muted-foreground">
+                  {loading ? "Loading…" : canImport ? "No sales or targets for this period. Set the quarter's Targets, then Import sales each month." : "No sales for this period yet."}
                 </td>
               </tr>
             )}
@@ -248,20 +242,18 @@ export function SalesTab({ userId, role, staff, canImport }: Props) {
             <thead className="bg-muted/40 text-muted-foreground">
               <tr className="text-right">
                 <th className="px-3 py-2 text-left font-semibold">Rep</th>
-                <th className="px-2 py-2 font-semibold">Sales value</th>
-                <th className="px-2 py-2 font-semibold">Target value</th>
-                <th className="px-2 py-2 font-semibold">Achievement</th>
-                <th className="px-3 py-2 font-semibold">Points achievement</th>
+                <th className="px-3 py-2 font-semibold">Target units</th>
+                <th className="px-3 py-2 font-semibold">Sales units</th>
+                <th className="px-3 py-2 font-semibold">Ratio</th>
               </tr>
             </thead>
             <tbody>
               {byRep.map((r) => (
                 <tr key={r.id} className={`cursor-pointer border-t text-right hover:bg-muted/30 ${repFilter === r.id ? "bg-primary/5" : ""}`} onClick={() => setRepFilter(repFilter === r.id ? "all" : r.id)}>
                   <td className="px-3 py-1.5 text-left font-semibold">{r.name}</td>
-                  <td className="px-2 py-1.5">{num(r.sales_value)}</td>
-                  <td className="px-2 py-1.5">{num(r.target_value)}</td>
-                  <td className={`px-2 py-1.5 font-bold ${ratioTone(ratio(r.sales_value, r.target_value))}`}>{ratio(r.sales_value, r.target_value).toFixed(2)}%</td>
-                  <td className={`px-3 py-1.5 font-bold ${ratioTone(ratio(r.sales_points, r.target_points))}`}>{r.target_points ? `${ratio(r.sales_points, r.target_points).toFixed(2)}%` : "—"}</td>
+                  <td className="px-3 py-1.5">{num(r.target_units)}</td>
+                  <td className="px-3 py-1.5">{num(r.sales_units)}</td>
+                  <td className={`px-3 py-1.5 font-bold ${ratioTone(ratio(r.sales_units, r.target_units))}`}>{r.target_units ? `${ratio(r.sales_units, r.target_units).toFixed(2)}%` : "—"}</td>
                 </tr>
               ))}
             </tbody>
@@ -270,6 +262,7 @@ export function SalesTab({ userId, role, staff, canImport }: Props) {
       )}
 
       {canImport && <ImportDialog open={importOpen} onOpenChange={setImportOpen} staff={staff} defaultMonth={month} onDone={() => void load()} />}
+      {canImport && <TargetsDialog open={targetsOpen} onOpenChange={setTargetsOpen} staff={staff} products={products} lines={lines} defaultMonth={month} onDone={() => void load()} />}
     </div>
   );
 }
@@ -336,7 +329,7 @@ function ImportDialog({ open, onOpenChange, staff, defaultMonth, onDone }: { ope
         <DialogHeader>
           <DialogTitle>Import sales</DialogTitle>
           <DialogDescription>
-            Upload the monthly Sales Report (Excel). Add a <b>Rep email</b> column to load all reps at once, or choose the rep for a one-rep sheet. Importing a rep&apos;s month again replaces it.
+            Upload the monthly Sales Report (Excel) with <b>Sales units</b> per product. Add a <b>Rep email</b> column to load all reps at once, or choose the rep for a one-rep sheet. Importing a rep&apos;s month again replaces it. Targets come from <b>Targets</b> (per quarter).
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
@@ -369,8 +362,7 @@ function ImportDialog({ open, onOpenChange, staff, defaultMonth, onDone }: { ope
           )}
           {parsed && t && (
             <div className="rounded-lg border bg-muted/30 p-3 text-xs">
-              <b>{parsed.rows.length}</b> product rows{parsed.hasRepColumn ? ` · ${new Set(parsed.rows.map((r) => String(r.rep_email || "").toLowerCase())).size} reps` : ""} · sales {num(t.sales_value)} · target {num(t.target_value)} ·
-              achievement {ratio(t.sales_value, t.target_value).toFixed(2)}%
+              <b>{parsed.rows.length}</b> product rows{parsed.hasRepColumn ? ` · ${new Set(parsed.rows.map((r) => String(r.rep_email || "").toLowerCase())).size} reps` : ""} · {num(t.sales_units, 2)} sales units
             </div>
           )}
           <button type="button" onClick={downloadSalesTemplate} className="text-xs font-semibold text-primary underline cursor-pointer">
@@ -383,6 +375,205 @@ function ImportDialog({ open, onOpenChange, staff, defaultMonth, onDone }: { ope
           </Button>
           <Button disabled={!parsed || busy} onClick={() => void run()} className="font-bold">
             {busy ? "Importing…" : "Import"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function TargetsDialog({
+  open,
+  onOpenChange,
+  staff,
+  products,
+  lines,
+  defaultMonth,
+  onDone,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  staff: StaffLite[];
+  products: Product[];
+  lines: Line[];
+  defaultMonth: string;
+  onDone: () => void;
+}) {
+  const [year, setYear] = useState(Number(defaultMonth.slice(0, 4)));
+  const [quarter, setQuarter] = useState(quarterNo(defaultMonth));
+  const activeLines = lines.filter((l) => l.active);
+  const [lineId, setLineId] = useState("");
+  const [saved, setSaved] = useState<Map<string, number>>(new Map());
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setYear(Number(defaultMonth.slice(0, 4)));
+    setQuarter(quarterNo(defaultMonth));
+    setLineId((cur) => cur || (activeLines.find((l) => staff.some((s) => s.active && s.role === "Medical Rep" && s.line === l.name)) || activeLines[0])?.id || "");
+  }, [open, defaultMonth]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const loadTargets = useCallback(async () => {
+    try {
+      const all: SalesTarget[] = await salesService.targets(year);
+      setSaved(new Map(all.filter((t) => t.quarter === quarter).map((t) => [`${t.rep_id}|${t.product_id}`, t.target_units])));
+      setEdits({});
+    } catch (e: any) {
+      toast.error(e?.message || "Could not load targets");
+    }
+  }, [year, quarter]);
+  useEffect(() => {
+    if (open) void loadTargets();
+  }, [open, loadTargets]);
+
+  const line = activeLines.find((l) => l.id === lineId);
+  const allReps = staff.filter((s) => s.active && s.role === "Medical Rep").sort((a, b) => a.display_name.localeCompare(b.display_name));
+  const reps = line ? allReps.filter((r) => r.line === line.name) : activeLines.length ? allReps.filter((r) => !r.line || !activeLines.some((l) => l.name === r.line)) : allReps;
+  const cols = line ? products.filter((p) => !p.is_competitor && !p.is_gift && p.active && p.line_id === line.id) : repProducts(undefined, products, lines);
+  const cell = (rep: string, prod: string) => edits[`${rep}|${prod}`] ?? (saved.has(`${rep}|${prod}`) ? String(saved.get(`${rep}|${prod}`)) : "");
+  const changed = Object.entries(edits).filter(([k, v]) => v.trim() !== (saved.has(k) ? String(saved.get(k)) : ""));
+  const invalid = changed.some(([, v]) => v.trim() !== "" && !(Number(v) >= 0));
+
+  const save = async () => {
+    if (!changed.length) return;
+    setBusy(true);
+    try {
+      const rows = changed.map(([k, v]) => {
+        const [rep_id, product_id] = k.split("|");
+        return { rep_id, product_id, target_units: v.trim() === "" ? 0 : Number(v) };
+      });
+      const n = await salesService.saveTargets(year, quarter, rows);
+      toast.success(`${n} targets saved for Q${quarter} ${year}`);
+      await loadTargets();
+      onDone();
+    } catch (e: any) {
+      toast.error(e?.message || "Could not save targets");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const importFile = async (f: File | undefined) => {
+    if (!f) return;
+    setBusy(true);
+    try {
+      const rows = await parseTargetsFile(f);
+      const n = await salesService.saveTargets(year, quarter, rows);
+      toast.success(`${n} targets imported for Q${quarter} ${year}`);
+      await loadTargets();
+      onDone();
+    } catch (e: any) {
+      toast.error(e?.message || "Import failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-4xl">
+        <DialogHeader>
+          <DialogTitle>Sales targets</DialogTitle>
+          <DialogDescription>Target units for each rep and product in the quarter. Each rep gets the products of their line. Months show a third of the quarter&apos;s target.</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="space-y-1">
+            <Label className="block text-xs">Year</Label>
+            <select value={year} onChange={(e) => setYear(Number(e.target.value))} className="h-9 rounded-md border bg-background px-2 text-sm">
+              {[year - 1, year, year + 1].map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label className="block text-xs">Quarter</Label>
+            <div className="flex rounded-lg border p-0.5 text-xs font-bold">
+              {[1, 2, 3, 4].map((q) => (
+                <button key={q} type="button" onClick={() => setQuarter(q)} className={`rounded-md px-3 py-1.5 cursor-pointer ${quarter === q ? "bg-primary text-primary-foreground" : "text-primary"}`}>
+                  Q{q}
+                </button>
+              ))}
+            </div>
+          </div>
+          {activeLines.length > 0 && (
+            <div className="space-y-1">
+              <Label className="block text-xs">Line</Label>
+              <select value={lineId} onChange={(e) => setLineId(e.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm">
+                {activeLines.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+                <option value="">Reps without a line</option>
+              </select>
+            </div>
+          )}
+        </div>
+        <div className="max-h-[50vh] overflow-auto rounded-lg border">
+          {reps.length === 0 || cols.length === 0 ? (
+            <div className="p-8 text-center text-xs text-muted-foreground">
+              {reps.length === 0 ? "No active reps here. Set each rep's line in Users & Hierarchy." : "No products in this line yet. Add them in Setup > Products."}
+            </div>
+          ) : (
+            <table className="w-full text-xs">
+              <thead className="sticky top-0 bg-muted text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 text-left font-semibold">Rep</th>
+                  {cols.map((p) => (
+                    <th key={p.id} className="min-w-28 px-2 py-2 text-right font-semibold">
+                      {p.name}
+                      {p.code && <div className="font-mono text-[10px] font-normal">{p.code}</div>}
+                    </th>
+                  ))}
+                  <th className="px-3 py-2 text-right font-semibold">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reps.map((r) => (
+                  <tr key={r.user_id} className="border-t">
+                    <td className="px-3 py-1.5 font-semibold">{r.display_name}</td>
+                    {cols.map((p) => {
+                      const k = `${r.user_id}|${p.id}`;
+                      return (
+                        <td key={p.id} className="px-1 py-1">
+                          <input
+                            type="number"
+                            min={0}
+                            inputMode="decimal"
+                            value={cell(r.user_id, p.id)}
+                            onChange={(e) => setEdits((x) => ({ ...x, [k]: e.target.value }))}
+                            className={`h-8 w-full rounded-md border bg-background px-2 text-right text-xs ${k in edits ? "border-primary ring-1 ring-primary/30" : ""}`}
+                            placeholder="0"
+                          />
+                        </td>
+                      );
+                    })}
+                    <td className="px-3 py-1.5 text-right font-bold">{num(cols.reduce((sum, p) => sum + (Number(cell(r.user_id, p.id)) || 0), 0))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <button type="button" className="font-semibold text-primary underline cursor-pointer" onClick={() => downloadTargetsTemplate(reps, products, lines, `Q${quarter}-${year}`, saved)}>
+            Download this sheet
+          </button>
+          <label className="flex cursor-pointer items-center gap-1.5 font-semibold text-primary underline">
+            <FileSpreadsheet className="size-3.5" /> Import targets from Excel
+            <input type="file" accept=".xlsx,.xls,.csv" className="hidden" disabled={busy} onChange={(e) => void importFile(e.target.files?.[0])} />
+          </label>
+          <span className="text-muted-foreground">Columns: Rep email, Product code or Product name, Target units.</span>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Close
+          </Button>
+          <Button disabled={busy || !changed.length || invalid} onClick={() => void save()} className="font-bold">
+            {busy ? "Saving…" : changed.length ? `Save ${changed.length} change${changed.length > 1 ? "s" : ""}` : "Save"}
           </Button>
         </DialogFooter>
       </DialogContent>

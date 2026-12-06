@@ -3,7 +3,7 @@
  * visit and activity decisions go through database functions.
  */
 import { need, cleanError } from "./supabase";
-import type { Activity, ActivityStatus, Brick, Customer, Product, SampleMove, StaffLite, Visit, VisitOutcome } from "./crm.types";
+import type { Activity, ActivityStatus, Brick, Customer, Line, Product, SampleMove, StaffLite, Visit, VisitOutcome } from "./crm.types";
 
 const fail = (error: { message?: string } | null) => {
   if (error) throw new Error(cleanError(error.message));
@@ -57,6 +57,17 @@ export const setupService = {
     const { data, error } = await need().from("lx_bricks").select("name, region, sector").order("region").order("name");
     fail(error);
     return (data as Brick[]) || [];
+  },
+  async lines(): Promise<Line[]> {
+    const { data, error } = await need().from("lx_lines").select("id, name, active").order("name");
+    fail(error);
+    return (data as Line[]) || [];
+  },
+  async saveLine(l: { id?: string; name: string; active: boolean }): Promise<void> {
+    const db = need().from("lx_lines");
+    const row = { name: l.name.trim(), active: l.active };
+    const { error } = l.id ? await db.update(row).eq("id", l.id) : await db.insert(row);
+    fail(error);
   },
   async saveBrick(b: Brick, oldName?: string): Promise<void> {
     const db = need().from("lx_bricks");
@@ -122,7 +133,7 @@ export const setupService = {
 
   /** Staff the signed-in person may see (self, team, own manager; everyone for company-wide roles). */
   async staff(): Promise<StaffLite[]> {
-    const { data, error } = await need().from("lx_staff").select("user_id, display_name, role, manager_id, bricks, active, line").order("display_name");
+    const { data, error } = await need().from("lx_staff").select("user_id, display_name, role, manager_id, bricks, active, line, email").order("display_name");
     fail(error);
     return (data as StaffLite[]) || [];
   },
