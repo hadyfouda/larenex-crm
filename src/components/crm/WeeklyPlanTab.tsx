@@ -23,6 +23,7 @@ import { CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Lo
 
 interface Props {
   role: StaffRole;
+  userId: string;
   /** Customers the rep may pick from (already limited to the rep's bricks). */
   customers: Customer[];
   bricks: string[];
@@ -451,15 +452,20 @@ function visitedEntries(plans: WeeklyPlan[], visits: Visit[]): Set<string> {
   return done;
 }
 
-export function WeeklyPlanTab({ role, customers, bricks }: Props) {
+export function WeeklyPlanTab({ role, userId, customers, bricks }: Props) {
   const thisWeek = currentWeekStart();
   const [weekStart, setWeekStart] = useState(thisWeek);
   const [plans, setPlans] = useState<WeeklyPlan[]>([]);
   const [visits, setVisits] = useState<Visit[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const writes = can(role, "write_weekly_plan");
+  const canWrite = can(role, "write_weekly_plan");
   const reviews = can(role, "review_weekly_plan");
+  // someone who both plans and reviews (the Admin) switches between their own plan and the team's
+  const [mode, setMode] = useState<"mine" | "team">(canWrite ? "mine" : "team");
+  const writes = canWrite && mode === "mine";
+  const myPlan = plans.find((p) => p.rep_id === userId) || null;
+  const teamPlans = canWrite ? plans.filter((p) => p.rep_id !== userId) : plans;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -493,13 +499,25 @@ export function WeeklyPlanTab({ role, customers, bricks }: Props) {
           </h3>
           <p className="text-xs text-muted-foreground">
             {writes
-              ? "Plan which customers you will visit each day. Your manager approves it; visits you check in to are marked as done."
+              ? role === "Admin"
+                ? "Plan which customers you will visit each day. With no manager above you, the plan is approved when you send it."
+                : "Plan which customers you will visit each day. Your manager approves it; visits you check in to are marked as done."
               : reviews
                 ? "Approve or return your reps' weekly plans, and follow plan vs. actual visits."
                 : "Reps' weekly plans and how much of each plan was visited."}
           </p>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {canWrite && reviews && (
+            <div className="mr-2 flex rounded-lg border p-0.5 text-xs font-bold">
+              <button type="button" className={`rounded-md px-3 py-1.5 cursor-pointer ${mode === "team" ? "bg-primary text-primary-foreground" : ""}`} onClick={() => setMode("team")}>
+                Team plans
+              </button>
+              <button type="button" className={`rounded-md px-3 py-1.5 cursor-pointer ${mode === "mine" ? "bg-primary text-primary-foreground" : ""}`} onClick={() => setMode("mine")}>
+                My plan
+              </button>
+            </div>
+          )}
           <Button variant="outline" size="icon" className="size-9" onClick={() => setWeekStart((w) => addDays(w, -7))} aria-label="Previous week">
             <ChevronLeft className="size-4" />
           </Button>
@@ -527,7 +545,7 @@ export function WeeklyPlanTab({ role, customers, bricks }: Props) {
         <RepEditor
           key={weekStart}
           weekStart={weekStart}
-          plan={plans[0] || null}
+          plan={myPlan}
           customers={customers}
           bricks={bricks}
           editable={editable}
@@ -535,7 +553,7 @@ export function WeeklyPlanTab({ role, customers, bricks }: Props) {
           onChanged={() => void load()}
         />
       ) : (
-        <TeamPlans plans={plans} canReview={reviews} visited={visited} onChanged={() => void load()} />
+        <TeamPlans plans={teamPlans} canReview={reviews} visited={visited} onChanged={() => void load()} />
       )}
     </div>
   );

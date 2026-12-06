@@ -30,18 +30,23 @@ export type Capability =
   | "export_reports";
 
 export const ROLE_CAPABILITIES: Record<StaffRole, readonly Capability[]> = {
+  // an Admin can also do all the field work (useful before the company has reps)
   Admin: [
     "manage_staff",
     "manage_setup",
     "view_overview",
     "view_customers",
     "edit_customers",
+    "make_visits",
     "view_visits",
+    "write_weekly_plan",
     "review_weekly_plan",
     "view_weekly_plans",
     "view_attendance",
+    "hold_samples",
     "manage_samples",
     "view_samples",
+    "request_activities",
     "approve_activities",
     "view_activities",
     "export_reports",
@@ -106,7 +111,7 @@ export function seesAll(role: StaffRole | null | undefined): boolean {
 }
 
 export const ROLE_LABELS: Record<StaffRole, { description: string }> = {
-  Admin: { description: "Full access: users, products, bricks, samples and settings" },
+  Admin: { description: "Full access: users, products, bricks, samples, settings, and all field work (customers, plans, visits)" },
   "Medical Rep": { description: "Own bricks: customers, weekly plan, GPS visits, samples, activity requests" },
   "District Manager": { description: "Leads reps: approves plans and activities, sees team visits and field days" },
   "Line Sales Manager": { description: "Leads District Managers and their teams; read-mostly" },

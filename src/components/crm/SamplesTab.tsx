@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { sampleBalances, sampleService } from "@/lib/crm.service";
+import { can, type StaffRole } from "@/lib/permissions";
 import type { Customer, Product, SampleMove, StaffLite } from "@/lib/crm.types";
 
 interface Props {
@@ -39,7 +40,8 @@ export function SamplesTab({ userId, canManage, products, staff, customers }: Pr
     void load();
   }, [load]);
 
-  const reps = staff.filter((s) => s.role === "Medical Rep");
+  // everyone who carries samples (reps, and the Admin when they do field work)
+  const reps = staff.filter((s) => s.active !== false && can(s.role as StaffRole, "hold_samples"));
   const ours = products.filter((p) => !p.is_competitor);
   const balances = useMemo(() => sampleBalances(moves), [moves]);
   const repIds = [...new Set([...reps.map((r) => r.user_id), ...balances.keys()])];

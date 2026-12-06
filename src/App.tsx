@@ -229,7 +229,7 @@ function Workspace({ user }: { user: StaffUser }) {
             {can(role, "make_visits") && (
               <VisitWidget
                 userId={user.id}
-                isRep={role === "Medical Rep"}
+                isRep={can(role, "write_weekly_plan")}
                 customers={customers}
                 products={products}
                 staff={staff}
@@ -275,7 +275,7 @@ function Workspace({ user }: { user: StaffUser }) {
           {activeTab === "customers" && (
             <CustomersTab customers={customers} products={products} bricks={workBricks} canEdit={can(role, "edit_customers")} canResetLocation={role === "Admin"} onChanged={() => void load()} />
           )}
-          {activeTab === "plan" && <WeeklyPlanTab key={visitTick} role={role} customers={customers} bricks={user.assignedBricks} />}
+          {activeTab === "plan" && <WeeklyPlanTab key={visitTick} role={role} userId={user.id} customers={customers} bricks={user.assignedBricks} />}
           {activeTab === "visits" && <VisitsTab customers={customers} products={products} staff={staff} refreshKey={visitTick} />}
           {activeTab === "attendance" && <AttendanceTab customers={customers} staff={staff} />}
           {activeTab === "activities" && (
