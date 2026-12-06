@@ -81,9 +81,13 @@ export const setupService = {
     fail(error);
   },
 
-  async companyName(companyId: string): Promise<string | null> {
-    const { data } = await need().from("lx_companies").select("name").eq("id", companyId).maybeSingle();
-    return (data as any)?.name || null;
+  async company(companyId: string): Promise<{ name: string; admin_field_work: boolean } | null> {
+    const { data } = await need().from("lx_companies").select("name, admin_field_work").eq("id", companyId).maybeSingle();
+    return data ? { name: (data as any).name, admin_field_work: !!(data as any).admin_field_work } : null;
+  },
+  async saveAdminFieldWork(on: boolean): Promise<void> {
+    const { error } = await need().rpc("lx_company_set_admin_field_work", { p_on: on });
+    fail(error);
   },
   async saveCompanyName(name: string): Promise<void> {
     const { error } = await need().rpc("lx_company_rename", { p_name: name });

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Toaster, toast } from "sonner";
 import {
   BarChart3,
+  Briefcase,
   CalendarDays,
   LogOut,
   MapPin,
@@ -69,7 +70,11 @@ const TABS: TabDef[] = [
   { id: "companies", cap: "manage_staff", platform: true, group: "Larenex", icon: Building2, label: () => "Companies", hint: () => "Companies using Larenex" },
 ];
 
+/** Capabilities an Admin has only when the company turns on "Admin does field work". */
+const FIELD_CAPS: Capability[] = ["make_visits", "write_weekly_plan", "hold_samples"];
+
 const SIDEBAR_KEY = "larenex.sidebarHidden";
+const SPACE_KEY = "larenex.space";
 const TAB_KEY = "larenex.activeTab";
 
 export function App() {
@@ -119,6 +124,28 @@ function Workspace({ user }: { user: StaffUser }) {
   const [bricks, setBricks] = useState<Brick[]>([]);
   const [staff, setStaff] = useState<StaffLite[]>([]);
   const [companyName, setCompanyName] = useState("Larenex CRM");
+  const [adminFieldWork, setAdminFieldWork] = useState(false);
+  // the platform admin (Larenex owner) switches between the platform (Companies) and their own company
+  const [space, setSpaceState] = useState<"platform" | "company">(() => {
+    try {
+      return localStorage.getItem(SPACE_KEY) === "company" ? "company" : "platform";
+    } catch {
+      return "platform";
+    }
+  });
+  const inPlatform = user.isPlatformAdmin && space === "platform";
+  const setSpace = (s: "platform" | "company") => {
+    setSpaceState(s);
+    try {
+      localStorage.setItem(SPACE_KEY, s);
+    } catch {
+      /* ignore */
+    }
+  };
+  const canDo = useCallback(
+    (cap: Capability) => can(role, cap) && (role !== "Admin" || adminFieldWork || !FIELD_CAPS.includes(cap)),
+    [role, adminFieldWork],
+  );
   const [loading, setLoading] = useState(true);
   const [visitTick, setVisitTick] = useState(0);
   const [navOpen, setNavOpen] = useState(false);
@@ -130,7 +157,7 @@ function Workspace({ user }: { user: StaffUser }) {
     }
   });
 
-  const tabs = useMemo(() => TABS.filter((t) => (t.platform ? user.isPlatformAdmin : can(role, t.cap))), [role, user.isPlatformAdmin]);
+  const tabs = useMemo(() => TABS.filter((t) => (inPlatform ? !!t.platform : !t.platform && canDo(t.cap))), [inPlatform, canDo]);
   const [tab, setTab] = useState<TabId>(() => {
     try {
       // deep link: ?tab=visits
@@ -144,18 +171,21 @@ function Workspace({ user }: { user: StaffUser }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [c, p, b, s, name] = await Promise.all([
+      const [c, p, b, s, co] = await Promise.all([
         customerService.list(),
         setupService.products(),
         setupService.bricks(),
         setupService.staff(),
-        setupService.companyName(user.companyId),
+        setupService.company(user.companyId),
       ]);
       setCustomers(c);
       setProducts(p);
       setBricks(b);
       setStaff(s);
-      if (name) setCompanyName(name);
+      if (co) {
+        setCompanyName(co.name);
+        setAdminFieldWork(co.admin_field_work);
+      }
     } catch (e: any) {
       toast.error(e?.message || "Could not load data");
     } finally {
@@ -221,15 +251,37 @@ function Workspace({ user }: { user: StaffUser }) {
               <Menu className="size-5" />
             </button>
             <img src={logo} alt="Larenex CRM" className="h-9 sm:h-10 w-auto object-contain" />
-            {companyName && companyName !== "Larenex CRM" && (
-              <div className="hidden sm:block border-l pl-3 text-xs font-bold text-muted-foreground truncate">{companyName}</div>
+            {user.isPlatformAdmin ? (
+              <div className="flex shrink-0 rounded-lg border p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setSpace("platform")}
+                  className={`flex items-center gap-1 rounded-md px-2 py-1.5 cursor-pointer ${inPlatform ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
+                  title="Larenex platform: companies"
+                >
+                  <Building2 className="size-3.5" />
+                  <span className="hidden sm:inline">Platform</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSpace("company")}
+                  className={`flex items-center gap-1 rounded-md px-2 py-1.5 cursor-pointer ${!inPlatform ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
+                  title={companyName}
+                >
+                  <Briefcase className="size-3.5" />
+                  <span className="hidden sm:inline max-w-36 truncate">{companyName && companyName !== "Larenex CRM" ? companyName : "My company"}</span>
+                </button>
+              </div>
+            ) : (
+              companyName &&
+              companyName !== "Larenex CRM" && <div className="hidden sm:block border-l pl-3 text-xs font-bold text-muted-foreground truncate">{companyName}</div>
             )}
           </div>
           <div className="flex items-center gap-2">
-            {can(role, "make_visits") && (
+            {!inPlatform && canDo("make_visits") && (
               <VisitWidget
                 userId={user.id}
-                isRep={can(role, "write_weekly_plan")}
+                isRep={canDo("write_weekly_plan")}
                 customers={customers}
                 products={products}
                 staff={staff}
@@ -275,14 +327,14 @@ function Workspace({ user }: { user: StaffUser }) {
           {activeTab === "customers" && (
             <CustomersTab customers={customers} products={products} bricks={workBricks} canEdit={can(role, "edit_customers")} canResetLocation={role === "Admin"} onGoSetup={() => selectTab("setup")} onChanged={() => void load()} />
           )}
-          {activeTab === "plan" && <WeeklyPlanTab key={visitTick} role={role} userId={user.id} customers={customers} bricks={workBricks} />}
+          {activeTab === "plan" && <WeeklyPlanTab key={`${visitTick}-${adminFieldWork}`} role={role} userId={user.id} customers={customers} bricks={workBricks} canWrite={canDo("write_weekly_plan")} />}
           {activeTab === "visits" && <VisitsTab customers={customers} products={products} staff={staff} refreshKey={visitTick} />}
           {activeTab === "attendance" && <AttendanceTab customers={customers} staff={staff} />}
           {activeTab === "activities" && (
             <ActivitiesTab
               userId={user.id}
               userName={user.displayName}
-              canRequest={can(role, "request_activities")}
+              canRequest={canDo("request_activities")}
               canApprove={can(role, "approve_activities")}
               bricks={workBricks}
               customers={customers}
@@ -291,10 +343,10 @@ function Workspace({ user }: { user: StaffUser }) {
               onGoSetup={() => selectTab("setup")}
             />
           )}
-          {activeTab === "samples" && <SamplesTab userId={user.id} canManage={can(role, "manage_samples")} products={products} staff={staff} customers={customers} />}
+          {activeTab === "samples" && <SamplesTab userId={user.id} canManage={can(role, "manage_samples")} products={products} staff={staff} customers={customers} adminFieldWork={adminFieldWork} />}
           {activeTab === "users" && <AdminUsersTab currentUserId={user.id} bricks={bricks} />}
           {activeTab === "companies" && <CompaniesTab currentCompanyId={user.companyId} />}
-          {activeTab === "setup" && <SetupTab bricks={bricks} products={products} companyName={companyName} onChanged={() => void load()} />}
+          {activeTab === "setup" && <SetupTab bricks={bricks} products={products} companyName={companyName} adminFieldWork={adminFieldWork} onChanged={() => void load()} />}
         </main>
       </div>
       <Toaster position="bottom-right" richColors />

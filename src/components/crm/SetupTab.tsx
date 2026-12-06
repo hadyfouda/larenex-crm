@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Building2, MapPinned, Pencil, Pill, Plus, Trash2, Upload } from "lucide-react";
+import { Briefcase, Building2, MapPinned, Pencil, Pill, Plus, Trash2, Upload } from "lucide-react";
 import * as XLSX from "xlsx";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,13 +13,14 @@ interface Props {
   bricks: Brick[];
   products: Product[];
   companyName: string;
+  adminFieldWork: boolean;
   onChanged: () => void;
 }
 
 type ProductDraft = Omit<Product, "id"> & { id?: string };
 
 /** Admin setup: company name, products (ours and competitors) and territories (bricks). */
-export function SetupTab({ bricks, products, companyName, onChanged }: Props) {
+export function SetupTab({ bricks, products, companyName, adminFieldWork, onChanged }: Props) {
   const [company, setCompany] = useState(companyName);
   const [product, setProduct] = useState<ProductDraft | null>(null);
   const [brick, setBrick] = useState<{ b: Brick; old?: string } | null>(null);
@@ -83,6 +84,25 @@ export function SetupTab({ bricks, products, companyName, onChanged }: Props) {
             Save
           </Button>
         </div>
+      </section>
+
+      <section className="space-y-2 rounded-xl border bg-card p-4">
+        <div className="flex items-center gap-1.5 text-sm font-bold">
+          <Briefcase className="size-4 text-brand" /> Admin does field work
+        </div>
+        <label className="flex max-w-2xl cursor-pointer items-start gap-3">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4 accent-[#013571] cursor-pointer"
+            checked={adminFieldWork}
+            disabled={busy}
+            onChange={(e) => void run(() => setupService.saveAdminFieldWork(e.target.checked), e.target.checked ? "Field work turned on for Admins" : "Field work turned off for Admins")}
+          />
+          <span className="text-xs text-muted-foreground">
+            Turn this on when an Admin also visits customers, for example before the company has its own reps. Admins then get <b>My plan</b>, the{" "}
+            <b>Start visit</b> button and samples in hand. When it is off, Admins only follow the team&apos;s plans, visits and field days.
+          </span>
+        </label>
       </section>
 
       <section className="space-y-2">

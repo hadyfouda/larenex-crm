@@ -15,12 +15,14 @@ interface Props {
   products: Product[];
   staff: StaffLite[];
   customers: Customer[];
+  /** Admins hold samples only when the company lets them do field work */
+  adminFieldWork?: boolean;
 }
 
 const REASON_LABEL: Record<SampleMove["reason"], string> = { issued: "Issued", given: "Given to customer", returned: "Returned", correction: "Correction" };
 const field = "w-full h-10 rounded-md border bg-background px-2 text-xs";
 
-export function SamplesTab({ userId, canManage, products, staff, customers }: Props) {
+export function SamplesTab({ userId, canManage, products, staff, customers, adminFieldWork = true }: Props) {
   const [moves, setMoves] = useState<SampleMove[]>([]);
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState<{ repId: string; productId: string; qty: number; reason: "issued" | "returned" | "correction"; note: string } | null>(null);
@@ -41,7 +43,7 @@ export function SamplesTab({ userId, canManage, products, staff, customers }: Pr
   }, [load]);
 
   // everyone who carries samples (reps, and the Admin when they do field work)
-  const reps = staff.filter((s) => s.active !== false && can(s.role as StaffRole, "hold_samples"));
+  const reps = staff.filter((s) => s.active !== false && can(s.role as StaffRole, "hold_samples") && (adminFieldWork || s.role !== "Admin"));
   const ours = products.filter((p) => !p.is_competitor);
   const balances = useMemo(() => sampleBalances(moves), [moves]);
   const repIds = [...new Set([...reps.map((r) => r.user_id), ...balances.keys()])];

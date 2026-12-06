@@ -80,3 +80,11 @@ The app asks for location permission for GPS visits.
 `.github/workflows/deploy.yml` builds and publishes on every push to `main`
 (if the folder is missing, copy `setup/github-pages-deploy.yml` to `.github/workflows/deploy.yml`).
 Set repository variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`, and choose **GitHub Actions** as the Pages source.
+
+### Platform vs. company view
+
+The platform admin sees a **Platform / My company** switch in the header. *Platform* shows only Companies; *My company* shows the normal screens of their own company.
+
+### Admin does field work
+
+Setup has an **Admin does field work** switch (off by default, `lx_companies.admin_field_work`). When it is on, Admins also get My plan, Start visit and samples in hand, so a company can start before it has reps. When it is off, Admins only follow the team.

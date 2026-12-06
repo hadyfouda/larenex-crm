@@ -28,6 +28,8 @@ interface Props {
   /** Customers the rep may pick from (already limited to the rep's bricks). */
   customers: Customer[];
   bricks: string[];
+  /** overrides the role default (an Admin plans only when the company lets the Admin do field work) */
+  canWrite?: boolean;
 }
 
 const STATUS_STYLE: Record<PlanStatus, string> = {
@@ -557,14 +559,14 @@ function visitedEntries(plans: WeeklyPlan[], visits: Visit[]): Set<string> {
   return done;
 }
 
-export function WeeklyPlanTab({ role, userId, customers, bricks }: Props) {
+export function WeeklyPlanTab({ role, userId, customers, bricks, canWrite: canWriteProp }: Props) {
   const thisWeek = currentWeekStart();
   const [weekStart, setWeekStart] = useState(thisWeek);
   const [plans, setPlans] = useState<WeeklyPlan[]>([]);
   const [visits, setVisits] = useState<Visit[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const canWrite = can(role, "write_weekly_plan");
+  const canWrite = canWriteProp ?? can(role, "write_weekly_plan");
   const reviews = can(role, "review_weekly_plan");
   // someone who both plans and reviews (the Admin) switches between their own plan and the team's
   const [mode, setMode] = useState<"mine" | "team">(canWrite ? "mine" : "team");
