@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Toaster, toast } from "sonner";
 import {
+  ArrowLeftRight,
   BarChart3,
   Briefcase,
   LifeBuoy,
@@ -128,21 +129,33 @@ function Workspace({ user }: { user: StaffUser }) {
   const [companyName, setCompanyName] = useState("Larenex CRM");
   const [adminFieldWork, setAdminFieldWork] = useState(false);
   // the platform admin (Larenex owner) switches between the platform (Companies) and their own company
-  const [space, setSpaceState] = useState<"platform" | "company">(() => {
+  // chosen once per sign-in (sessionStorage); null = show the chooser
+  const [space, setSpaceState] = useState<"platform" | "company" | null>(() => {
+    if (user.support) return "company";
     try {
-      return localStorage.getItem(SPACE_KEY) === "company" ? "company" : "platform";
+      const v = sessionStorage.getItem(SPACE_KEY);
+      return v === "platform" || v === "company" ? v : null;
     } catch {
-      return "platform";
+      return null;
     }
   });
   const inPlatform = user.isPlatformAdmin && space === "platform";
-  const setSpace = (s: "platform" | "company") => {
+  const setSpace = (s: "platform" | "company" | null) => {
     setSpaceState(s);
     try {
-      localStorage.setItem(SPACE_KEY, s);
+      if (s) sessionStorage.setItem(SPACE_KEY, s);
+      else sessionStorage.removeItem(SPACE_KEY);
     } catch {
       /* ignore */
     }
+  };
+  const signOut = () => {
+    try {
+      sessionStorage.removeItem(SPACE_KEY);
+    } catch {
+      /* ignore */
+    }
+    void staffAuthService.signOut();
   };
   const canDo = useCallback(
     (cap: Capability) =>
@@ -208,7 +221,7 @@ function Workspace({ user }: { user: StaffUser }) {
       await setupService.supportEnter(companyId);
     }
     try {
-      localStorage.setItem(SPACE_KEY, "company");
+      sessionStorage.setItem(SPACE_KEY, "company");
       localStorage.setItem(TAB_KEY, "overview");
     } catch {
       /* ignore */
@@ -220,7 +233,7 @@ function Workspace({ user }: { user: StaffUser }) {
     try {
       await setupService.supportExit();
       try {
-        localStorage.setItem(SPACE_KEY, "platform");
+        sessionStorage.setItem(SPACE_KEY, "platform");
       } catch {
         /* ignore */
       }
@@ -270,6 +283,20 @@ function Workspace({ user }: { user: StaffUser }) {
     .slice(0, 2)
     .toUpperCase();
 
+  if (user.isPlatformAdmin && !space) {
+    return (
+      <SpaceChooser
+        name={user.displayName}
+        companyName={companyName !== "Larenex CRM" ? companyName : "My company"}
+        onPick={(s) => {
+          if (s === "company") selectTab("overview");
+          setSpace(s);
+        }}
+        onSignOut={signOut}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col font-sans" dir="ltr">
       <header className="sticky top-0 z-30 border-b bg-card/90 backdrop-blur-md px-3 sm:px-6 py-2" style={{ paddingTop: "max(0.5rem, env(safe-area-inset-top))" }}>
@@ -284,31 +311,9 @@ function Workspace({ user }: { user: StaffUser }) {
               <Menu className="size-5" />
             </button>
             <img src={logo} alt="Larenex CRM" className="h-9 sm:h-10 w-auto object-contain" />
-            {user.isPlatformAdmin ? (
-              <div className="flex shrink-0 rounded-lg border p-0.5 text-[11px] font-bold">
-                <button
-                  type="button"
-                  onClick={() => setSpace("platform")}
-                  className={`flex items-center gap-1 rounded-md px-2 py-1.5 cursor-pointer ${inPlatform ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
-                  title="Larenex platform: companies"
-                >
-                  <Building2 className="size-3.5" />
-                  <span className="hidden sm:inline">Platform</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSpace("company")}
-                  className={`flex items-center gap-1 rounded-md px-2 py-1.5 cursor-pointer ${!inPlatform ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
-                  title={companyName}
-                >
-                  <Briefcase className="size-3.5" />
-                  <span className="hidden sm:inline max-w-36 truncate">{companyName && companyName !== "Larenex CRM" ? companyName : "My company"}</span>
-                </button>
-              </div>
-            ) : (
-              companyName &&
-              companyName !== "Larenex CRM" && <div className="hidden sm:block border-l pl-3 text-xs font-bold text-muted-foreground truncate">{companyName}</div>
-            )}
+            <div className="hidden sm:block border-l pl-3 text-xs font-bold text-muted-foreground truncate">
+              {inPlatform ? "Larenex platform" : companyName !== "Larenex CRM" ? companyName : ""}
+            </div>
           </div>
           <div className="flex items-center gap-2">
             {!inPlatform && canDo("make_visits") && (
@@ -322,6 +327,12 @@ function Workspace({ user }: { user: StaffUser }) {
                 onChanged={() => setVisitTick((t) => t + 1)}
               />
             )}
+            {user.isPlatformAdmin && !user.support && (
+              <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs font-semibold" onClick={() => setSpace(null)} title="Choose Platform or Larenex Demo">
+                <ArrowLeftRight className="size-3.5" />
+                <span className="hidden sm:inline">Switch</span>
+              </Button>
+            )}
             <div className="flex items-center gap-1.5 bg-muted/40 pl-2 pr-1 py-0.5 rounded-full border">
               <div className="size-6 rounded-full bg-primary text-primary-foreground font-black text-[10px] flex items-center justify-center">{initials}</div>
               <div className="hidden lg:block text-left">
@@ -331,7 +342,7 @@ function Workspace({ user }: { user: StaffUser }) {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => void staffAuthService.signOut()}
+                onClick={signOut}
                 className="size-7 p-0 rounded-full text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                 title="Sign out"
               >
@@ -392,6 +403,38 @@ function Workspace({ user }: { user: StaffUser }) {
           {activeTab === "companies" && <CompaniesTab currentCompanyId={user.homeCompanyId} supportCompanyId={user.support?.companyId} onOpen={openCompany} />}
           {activeTab === "setup" && <SetupTab companyId={user.companyId} bricks={bricks} products={products} companyName={companyName} adminFieldWork={adminFieldWork} onChanged={() => void load()} />}
         </main>
+      </div>
+      <Toaster position="bottom-right" richColors />
+    </div>
+  );
+}
+
+/** After sign-in the platform admin picks where to work: the Larenex platform or their own demo company. */
+function SpaceChooser({ name, companyName, onPick, onSignOut }: { name: string; companyName: string; onPick: (s: "platform" | "company") => void; onSignOut: () => void }) {
+  const card = "group flex flex-col items-start gap-3 rounded-2xl border bg-card p-6 text-left shadow-sm transition hover:border-primary hover:shadow-md cursor-pointer";
+  return (
+    <div className="min-h-screen bg-background flex items-center justify-center p-6" dir="ltr">
+      <div className="w-full max-w-2xl space-y-6">
+        <div className="text-center space-y-2">
+          <img src={logo} alt="Larenex CRM" className="mx-auto h-16 w-auto" />
+          <h1 className="text-xl font-black tracking-tight">Welcome, {name.split(" ")[0]}</h1>
+          <p className="text-sm text-muted-foreground">Where do you want to work?</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <button type="button" className={card} onClick={() => onPick("platform")}>
+            <span className="flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary"><Building2 className="size-6" /></span>
+            <span className="text-lg font-black">Larenex Platform</span>
+            <span className="text-xs text-muted-foreground">Client companies: add, disable, and open a company as support.</span>
+          </button>
+          <button type="button" className={card} onClick={() => onPick("company")}>
+            <span className="flex size-12 items-center justify-center rounded-xl bg-brand/10 text-brand"><Briefcase className="size-6" /></span>
+            <span className="text-lg font-black">{companyName}</span>
+            <span className="text-xs text-muted-foreground">Your demo company: try every screen and show Larenex to clients.</span>
+          </button>
+        </div>
+        <div className="text-center">
+          <button type="button" onClick={onSignOut} className="text-xs font-semibold text-muted-foreground hover:text-destructive cursor-pointer">Sign out</button>
+        </div>
       </div>
       <Toaster position="bottom-right" richColors />
     </div>

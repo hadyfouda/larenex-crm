@@ -83,7 +83,7 @@ Set repository variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`, and c
 
 ### Platform vs. company view
 
-The platform admin sees a **Platform / My company** switch in the header. *Platform* shows only Companies; *My company* shows the normal screens of their own company.
+After signing in, the platform admin chooses **Larenex Platform** (Companies only) or their own demo company. The choice lasts for the browser session; the **Switch** button in the header brings the chooser back.
 
 ### Admin does field work
 
