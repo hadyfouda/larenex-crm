@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { toast } from "sonner";
-import { AlertTriangle, Download, MapPin, RefreshCw, Users } from "lucide-react";
+import { AlertTriangle, CalendarClock, Download, MapPin, RefreshCw, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { distanceM, formatMinutes, mapsLink, visitMinutes, visitService } from "@/lib/crm.service";
 import { COACHING_LABEL, EXTRA_REASON_LABEL, OUTCOME_LABEL, type Customer, type Product, type StaffLite, type Visit } from "@/lib/crm.types";
 import { FAR_FROM_CUSTOMER_M } from "./VisitWidget";
 import { Stat } from "./CustomersTab";
+import { hhmm, todayCairo, weekStartOf, weeklyPlanService, type PlanEntry } from "@/lib/weekly-plan.service";
+
+const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 export type Period = "today" | "week" | "month" | "last30";
 
@@ -84,6 +87,7 @@ const field = "h-9 rounded-md border bg-background px-2 text-xs";
 export function VisitsTab({ customers, products, staff, refreshKey }: Props) {
   const [period, setPeriod] = useState<Period>("week");
   const [visits, setVisits] = useState<Visit[]>([]);
+  const [planned, setPlanned] = useState<(PlanEntry & { rep_id: string; rep_name: string })[]>([]);
   const [loading, setLoading] = useState(true);
   const [who, setWho] = useState("");
   const [onlyFlagged, setOnlyFlagged] = useState(false);
@@ -93,7 +97,25 @@ export function VisitsTab({ customers, products, staff, refreshKey }: Props) {
     setLoading(true);
     try {
       const { from, to } = periodRange(period);
-      setVisits(await visitService.list(from, to));
+      const a = isoDay(from);
+      // planned visits: show the rest of the week / month too, not only up to today
+      const b =
+        period === "week"
+          ? isoDay(new Date(from.getFullYear(), from.getMonth(), from.getDate() + 6))
+          : period === "month"
+            ? isoDay(new Date(from.getFullYear(), from.getMonth() + 1, 0))
+            : isoDay(new Date(to.getTime() - 86_400_000));
+      const [v, plans] = await Promise.all([
+        visitService.list(from, to),
+        weeklyPlanService.list(weekStartOf(a), weekStartOf(b)).catch(() => []),
+      ]);
+      setVisits(v);
+      setPlanned(
+        plans
+          .filter((p) => p.status !== "draft" && p.status !== "returned")
+          .flatMap((p) => p.entries.map((e) => ({ ...e, rep_id: p.rep_id, rep_name: p.rep_name })))
+          .filter((e) => e.day >= a && e.day <= b),
+      );
     } catch (e: any) {
       toast.error(e?.message || "Could not load visits");
     } finally {
@@ -119,6 +141,11 @@ export function VisitsTab({ customers, products, staff, refreshKey }: Props) {
     [visits, who, onlyFlagged, custById]
   );
 
+  const visitedEntries = new Set(visits.map((v) => v.plan_entry_id).filter(Boolean));
+  const today = todayCairo();
+  const notVisited = planned
+    .filter((e) => e.id && !visitedEntries.has(e.id) && (!who || e.rep_id === who))
+    .sort((x, y) => x.day.localeCompare(y.day) || (x.time_from || "").localeCompare(y.time_from || ""));
   const doneVisits = rows.filter((r) => r.v.check_out_at);
   const avgMin = doneVisits.length ? Math.round(doneVisits.reduce((s, r) => s + visitMinutes(r.v), 0) / doneVisits.length) : 0;
   const uniqueCustomers = new Set(rows.map((r) => r.v.customer_id).filter(Boolean)).size;
@@ -186,6 +213,45 @@ export function VisitsTab({ customers, products, staff, refreshKey }: Props) {
         <Stat label="Avg. visit" value={formatMinutes(avgMin)} />
         <Stat label="With GPS flags" value={rows.filter((r) => r.flags.length).length} warn />
       </div>
+
+      {notVisited.length > 0 && (
+        <div className="overflow-x-auto rounded-xl border bg-card">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
+            <div className="flex items-center gap-1.5 text-sm font-bold">
+              <CalendarClock className="size-4 text-brand" /> From the weekly plan, not visited yet · {notVisited.length}
+            </div>
+            <div className="text-[11px] text-muted-foreground">
+              A planned visit moves to the list below once the rep presses <b>Start visit</b> at the customer and picks it.
+            </div>
+          </div>
+          <table className="w-full text-xs">
+            <tbody>
+              {notVisited.map((e) => {
+                const missed = e.day < today;
+                return (
+                  <tr key={e.id} className="border-t first:border-t-0">
+                    <td className="p-2.5 whitespace-nowrap font-semibold">
+                      {new Date(`${e.day}T00:00:00`).toLocaleDateString("en-GB", { weekday: "short", day: "2-digit", month: "short" })}
+                      {e.time_from && <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">{hhmm(e.time_from)}</span>}
+                    </td>
+                    <td className="p-2.5">{e.rep_name}</td>
+                    <td className="p-2.5 font-semibold">
+                      {e.place_name}
+                      {e.brick && <span className="ml-1.5 text-[10px] font-normal text-muted-foreground">{e.brick}</span>}
+                    </td>
+                    <td className="p-2.5 text-muted-foreground">{e.purpose || ""}</td>
+                    <td className="p-2.5 text-right">
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${missed ? "bg-red-100 text-red-700" : e.day === today ? "bg-amber-100 text-amber-800" : "bg-muted text-muted-foreground"}`}>
+                        {missed ? "Missed" : e.day === today ? "Today" : "Planned"}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div className="overflow-x-auto rounded-xl border bg-card">
         <table className="w-full text-xs">

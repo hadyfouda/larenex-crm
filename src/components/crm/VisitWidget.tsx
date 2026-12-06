@@ -129,7 +129,7 @@ export function VisitWidget({ userId, isRep, customers, products, staff, manager
       try {
         const plans = await weeklyPlanService.list(currentWeekStart());
         const today = todayCairo();
-        setTodayPlan((plans[0]?.entries || []).filter((e) => e.day === today && e.customer_id));
+        setTodayPlan((plans.find((p) => p.rep_id === userId)?.entries || []).filter((e) => e.day === today && e.customer_id));
       } catch {
         setTodayPlan([]);
       }
