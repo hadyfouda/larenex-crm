@@ -7,7 +7,9 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { Building2, Copy, LifeBuoy, LogIn, Plus, Power, RefreshCw } from "lucide-react";
+import { Building2, Copy, ImagePlus, LifeBuoy, LogIn, Plus, Power, RefreshCw } from "lucide-react";
+import { setupService } from "@/lib/crm.service";
+import { LogoPicker } from "./LogoPicker";
 
 interface CompanyRow {
   id: string;
@@ -30,7 +32,10 @@ interface Props {
   onOpen: (companyId: string) => Promise<void>;
 }
 
-export function CompaniesTab({ currentCompanyId, supportCompanyId, onOpen }: Props) {
+export function CompaniesTab({ currentCompanyId, supportCompanyId, onOpen, onLogoChanged }: Props & { onLogoChanged?: () => void }) {
+  const [logos, setLogos] = useState<Map<string, string>>(new Map());
+  const [newLogo, setNewLogo] = useState<string | null>(null);
+  const [logoFor, setLogoFor] = useState<CompanyRow | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const open = async (id: string) => {
     setOpening(id);
@@ -55,6 +60,7 @@ export function CompaniesTab({ currentCompanyId, supportCompanyId, onOpen }: Pro
       const { data, error } = await need().rpc("lx_company_list");
       if (error) throw new Error(error.message);
       setRows((data as CompanyRow[]) || []);
+      setLogos(await setupService.logos().catch(() => new Map<string, string>()));
     } catch (e: any) {
       toast.error(e?.message || "Could not load companies");
     } finally {
@@ -76,8 +82,16 @@ export function CompaniesTab({ currentCompanyId, supportCompanyId, onOpen }: Pro
         display_name: form.adminName.trim(),
         email,
       });
+      if (newLogo && res.company_id) {
+        try {
+          await setupService.saveLogo(res.company_id, newLogo);
+        } catch (e: any) {
+          toast.error(`Company added, but the logo was not saved: ${e?.message || "error"}`);
+        }
+      }
       setFormOpen(false);
       setForm(EMPTY);
+      setNewLogo(null);
       setSecret({ company: form.companyName.trim(), email, password: res.temp_password });
       toast.success("Company added");
       void load();
@@ -129,7 +143,11 @@ export function CompaniesTab({ currentCompanyId, supportCompanyId, onOpen }: Pro
         {rows.map((r) => (
           <div key={r.id} className={`rounded-xl border bg-card p-4 space-y-2 ${r.active ? "" : "opacity-60"}`}>
             <div className="flex items-start gap-2">
-              <Building2 className="size-5 text-primary mt-0.5" />
+              {logos.get(r.id) ? (
+                <img src={logos.get(r.id)} alt="" className="h-9 w-16 shrink-0 object-contain" />
+              ) : (
+                <Building2 className="size-5 text-primary mt-0.5" />
+              )}
               <div className="min-w-0 flex-1">
                 <div className="font-bold truncate">{r.name}</div>
                 <div className="text-[11px] text-muted-foreground">
@@ -145,6 +163,9 @@ export function CompaniesTab({ currentCompanyId, supportCompanyId, onOpen }: Pro
               {r.admins.length ? r.admins.join(", ") : "none"}
             </div>
             <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={() => setLogoFor(r)}>
+                <ImagePlus className="size-4" /> Logo
+              </Button>
               {r.id === currentCompanyId ? (
                 <Button variant="outline" size="sm" disabled={!!opening} onClick={() => void open(r.id)}>
                   <LogIn className="size-4" /> Open
@@ -187,6 +208,10 @@ export function CompaniesTab({ currentCompanyId, supportCompanyId, onOpen }: Pro
               <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
               <p className="text-[11px] text-muted-foreground">Must be an email that has no account yet.</p>
             </div>
+            <div className="space-y-1">
+              <Label>Company logo (optional)</Label>
+              <LogoPicker value={newLogo} onChange={setNewLogo} />
+            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setFormOpen(false)}>
@@ -194,6 +219,40 @@ export function CompaniesTab({ currentCompanyId, supportCompanyId, onOpen }: Pro
             </Button>
             <Button disabled={!valid || saving} onClick={() => void create()}>
               {saving ? "Adding…" : "Add company"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!logoFor} onOpenChange={(o) => !o && setLogoFor(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{logoFor?.name} logo</DialogTitle>
+            <DialogDescription>Shown next to the Larenex CRM logo in the top bar for everyone in this company.</DialogDescription>
+          </DialogHeader>
+          {logoFor && (
+            <LogoPicker
+              value={logos.get(logoFor.id) || null}
+              onChange={async (l) => {
+                try {
+                  await setupService.saveLogo(logoFor.id, l);
+                  setLogos((m) => {
+                    const n = new Map(m);
+                    if (l) n.set(logoFor.id, l);
+                    else n.delete(logoFor.id);
+                    return n;
+                  });
+                  toast.success(l ? "Logo saved" : "Logo removed");
+                  if (logoFor.id === currentCompanyId) onLogoChanged?.();
+                } catch (e: any) {
+                  toast.error(e?.message || "Could not save the logo");
+                }
+              }}
+            />
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setLogoFor(null)}>
+              Done
             </Button>
           </DialogFooter>
         </DialogContent>

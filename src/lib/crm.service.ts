@@ -92,11 +92,27 @@ export const setupService = {
     fail(error);
   },
 
-  async company(companyId: string): Promise<{ name: string; admin_field_work: boolean; min_visit_products: number } | null> {
-    const { data } = await need().from("lx_companies").select("name, admin_field_work, min_visit_products").eq("id", companyId).maybeSingle();
+  async company(companyId: string): Promise<{ name: string; admin_field_work: boolean; min_visit_products: number; logo: string | null } | null> {
+    const { data } = await need().from("lx_companies").select("name, admin_field_work, min_visit_products, logo").eq("id", companyId).maybeSingle();
     return data
-      ? { name: (data as any).name, admin_field_work: !!(data as any).admin_field_work, min_visit_products: Number((data as any).min_visit_products ?? 1) }
+      ? {
+          name: (data as any).name,
+          admin_field_work: !!(data as any).admin_field_work,
+          min_visit_products: Number((data as any).min_visit_products ?? 1),
+          logo: (data as any).logo || null,
+        }
       : null;
+  },
+  /** Company logo (small image data URL); null removes it. Platform admin: any company; company Admin: their own. */
+  async saveLogo(companyId: string, logo: string | null): Promise<void> {
+    const { error } = await need().rpc("lx_company_set_logo", { p_company: companyId, p_logo: logo });
+    fail(error);
+  },
+  /** Logos of all companies (the platform admin can read every company row). */
+  async logos(): Promise<Map<string, string>> {
+    const { data, error } = await need().from("lx_companies").select("id, logo");
+    fail(error);
+    return new Map(((data as { id: string; logo: string | null }[]) || []).filter((r) => r.logo).map((r) => [r.id, r.logo!]));
   },
   async saveMinVisitProducts(n: number): Promise<void> {
     const { error } = await need().rpc("lx_company_set_min_visit_products", { p_min: n });

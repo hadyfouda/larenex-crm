@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { setupService } from "@/lib/crm.service";
+import { LogoPicker } from "./LogoPicker";
 import type { Brick, Line, Product } from "@/lib/crm.types";
 
 interface Props {
@@ -15,6 +16,7 @@ interface Props {
   products: Product[];
   lines: Line[];
   companyName: string;
+  companyLogo?: string | null;
   adminFieldWork: boolean;
   minVisitProducts: number;
   onChanged: () => void;
@@ -23,7 +25,7 @@ interface Props {
 type ProductDraft = Omit<Product, "id"> & { id?: string };
 
 /** Admin setup: company name, products (ours and competitors) and territories (bricks). */
-export function SetupTab({ companyId, bricks, products, lines, companyName, adminFieldWork, minVisitProducts, onChanged }: Props) {
+export function SetupTab({ companyId, bricks, products, lines, companyName, companyLogo = null, adminFieldWork, minVisitProducts, onChanged }: Props) {
   const [supportLog, setSupportLog] = useState<Awaited<ReturnType<typeof setupService.supportLog>>>([]);
   useEffect(() => {
     void setupService.supportLog(companyId).then(setSupportLog).catch(() => setSupportLog([]));
@@ -96,6 +98,10 @@ export function SetupTab({ companyId, bricks, products, lines, companyName, admi
           <Button disabled={busy || !company.trim() || company === companyName} onClick={() => void run(() => setupService.saveCompanyName(company.trim()), "Saved")} className="h-10 font-bold">
             Save
           </Button>
+        </div>
+              <div className="space-y-1 pt-2">
+          <Label className="text-xs">Company logo</Label>
+          <LogoPicker value={companyLogo} disabled={busy} onChange={(l) => void run(() => setupService.saveLogo(companyId, l), l ? "Logo saved" : "Logo removed")} />
         </div>
       </section>
 

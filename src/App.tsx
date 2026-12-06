@@ -158,6 +158,7 @@ function Workspace({ user }: { user: StaffUser }) {
   const [bricks, setBricks] = useState<Brick[]>([]);
   const [staff, setStaff] = useState<StaffLite[]>([]);
   const [companyName, setCompanyName] = useState("Larenex CRM");
+  const [companyLogo, setCompanyLogo] = useState<string | null>(null);
   const [adminFieldWork, setAdminFieldWork] = useState(false);
   const [minVisitProducts, setMinVisitProducts] = useState(1);
   // the platform admin (Larenex owner) switches between the platform (Companies) and their own company
@@ -234,6 +235,7 @@ function Workspace({ user }: { user: StaffUser }) {
       setStaff(s);
       if (co) {
         setCompanyName(co.name);
+        setCompanyLogo(co.logo);
         setAdminFieldWork(co.admin_field_work);
         setMinVisitProducts(co.min_visit_products ?? 1);
       }
@@ -323,6 +325,7 @@ function Workspace({ user }: { user: StaffUser }) {
       <SpaceChooser
         name={user.displayName}
         companyName={companyName !== "Larenex CRM" ? companyName : "My company"}
+        companyLogo={companyLogo}
         onPick={(s) => {
           if (s === "company") selectTab("overview");
           setSpace(s);
@@ -345,10 +348,17 @@ function Workspace({ user }: { user: StaffUser }) {
             >
               <Menu className="size-5" />
             </button>
-            <img src={logo} alt="Larenex CRM" className="h-9 sm:h-10 w-auto object-contain" />
-            <div className="hidden sm:block border-l pl-3 text-xs font-bold text-muted-foreground truncate">
-              {inPlatform ? "Larenex platform" : companyName !== "Larenex CRM" ? companyName : ""}
-            </div>
+            <img src={logo} alt="Larenex CRM" className="h-8 sm:h-10 w-auto shrink-0 object-contain" />
+            {!inPlatform && companyLogo ? (
+              <div className="flex min-w-0 shrink items-center gap-2 overflow-hidden border-l pl-2 sm:pl-3">
+                <img src={companyLogo} alt={companyName} title={companyName} className="h-8 sm:h-9 min-w-0 max-w-full sm:max-w-[160px] w-auto object-contain object-left" />
+                <span className="hidden lg:block text-xs font-bold text-muted-foreground truncate">{companyName}</span>
+              </div>
+            ) : (
+              <div className="hidden sm:block border-l pl-3 text-xs font-bold text-muted-foreground truncate">
+                {inPlatform ? "Larenex platform" : companyName !== "Larenex CRM" ? companyName : ""}
+              </div>
+            )}
           </div>
           <div className="flex items-center gap-2">
             {!inPlatform && canDo("make_visits") && (
@@ -452,8 +462,8 @@ function Workspace({ user }: { user: StaffUser }) {
           {activeTab === "kpis" && <KpiTab userId={user.id} role={role} customers={customers} staff={staff} />}
           {activeTab === "sales" && <SalesTab userId={user.id} role={role} staff={staff} products={products} lines={lines} canImport={can(role, "import_sales")} />}
           {activeTab === "users" && <AdminUsersTab currentUserId={user.id} bricks={bricks} lines={lines} />}
-          {activeTab === "companies" && <CompaniesTab currentCompanyId={user.homeCompanyId} supportCompanyId={user.support?.companyId} onOpen={openCompany} />}
-          {activeTab === "setup" && <SetupTab companyId={user.companyId} bricks={bricks} products={products} lines={lines} companyName={companyName} adminFieldWork={adminFieldWork} minVisitProducts={minVisitProducts} onChanged={() => void load()} />}
+          {activeTab === "companies" && <CompaniesTab currentCompanyId={user.homeCompanyId} supportCompanyId={user.support?.companyId} onOpen={openCompany} onLogoChanged={() => void load()} />}
+          {activeTab === "setup" && <SetupTab companyId={user.companyId} bricks={bricks} products={products} lines={lines} companyName={companyName} companyLogo={companyLogo} adminFieldWork={adminFieldWork} minVisitProducts={minVisitProducts} onChanged={() => void load()} />}
         </main>
       </div>
       <Toaster position="bottom-right" richColors />
@@ -462,7 +472,7 @@ function Workspace({ user }: { user: StaffUser }) {
 }
 
 /** After sign-in the platform admin picks where to work: the Larenex platform or their own demo company. */
-function SpaceChooser({ name, companyName, onPick, onSignOut }: { name: string; companyName: string; onPick: (s: "platform" | "company") => void; onSignOut: () => void }) {
+function SpaceChooser({ name, companyName, companyLogo, onPick, onSignOut }: { name: string; companyName: string; companyLogo?: string | null; onPick: (s: "platform" | "company") => void; onSignOut: () => void }) {
   const card = "group flex flex-col items-start gap-3 rounded-2xl border bg-card p-6 text-left shadow-sm transition hover:border-primary hover:shadow-md cursor-pointer";
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-6" dir="ltr">
@@ -479,7 +489,11 @@ function SpaceChooser({ name, companyName, onPick, onSignOut }: { name: string; 
             <span className="text-xs text-muted-foreground">Client companies: add, disable, and open a company as support.</span>
           </button>
           <button type="button" className={card} onClick={() => onPick("company")}>
-            <span className="flex size-12 items-center justify-center rounded-xl bg-brand/10 text-brand"><Briefcase className="size-6" /></span>
+            {companyLogo ? (
+              <img src={companyLogo} alt="" className="h-12 max-w-[180px] w-auto object-contain" />
+            ) : (
+              <span className="flex size-12 items-center justify-center rounded-xl bg-brand/10 text-brand"><Briefcase className="size-6" /></span>
+            )}
             <span className="text-lg font-black">{companyName}</span>
             <span className="text-xs text-muted-foreground">Your demo company: try every screen and show Larenex to clients.</span>
           </button>

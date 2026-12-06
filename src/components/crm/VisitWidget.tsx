@@ -319,13 +319,13 @@ export function VisitWidget({ userId, isRep, customers, products, staff, manager
           title={`In a visit at ${visit.place_name}`}
         >
           <MapPin className="size-3.5" />
-          <span className="max-w-[120px] truncate">{visit.place_name}</span>
+          <span className="hidden sm:inline max-w-[120px] truncate">{visit.place_name}</span>
           <span className="font-mono">{formatMinutes(visitMinutes(visit))}</span>
           <LogOut className="size-3.5" />
         </Button>
       ) : (
-        <Button size="sm" onClick={() => void openStart()} className="h-8 gap-1.5 text-xs font-bold bg-brand text-brand-foreground hover:bg-brand/90">
-          <LogIn className="size-3.5" /> Start visit
+        <Button size="sm" onClick={() => void openStart()} aria-label="Start visit" className="h-8 gap-1.5 text-xs font-bold bg-brand text-brand-foreground hover:bg-brand/90">
+          <LogIn className="size-3.5" /> <span className="hidden sm:inline">Start visit</span>
         </Button>
       )}
 
