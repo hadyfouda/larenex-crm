@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Briefcase, Building2, MapPinned, Pencil, Pill, Plus, Trash2, Upload } from "lucide-react";
+import { Briefcase, Building2, LifeBuoy, MapPinned, Pencil, Pill, Plus, Trash2, Upload } from "lucide-react";
 import * as XLSX from "xlsx";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,7 @@ import { setupService } from "@/lib/crm.service";
 import type { Brick, Product } from "@/lib/crm.types";
 
 interface Props {
+  companyId: string;
   bricks: Brick[];
   products: Product[];
   companyName: string;
@@ -20,7 +21,11 @@ interface Props {
 type ProductDraft = Omit<Product, "id"> & { id?: string };
 
 /** Admin setup: company name, products (ours and competitors) and territories (bricks). */
-export function SetupTab({ bricks, products, companyName, adminFieldWork, onChanged }: Props) {
+export function SetupTab({ companyId, bricks, products, companyName, adminFieldWork, onChanged }: Props) {
+  const [supportLog, setSupportLog] = useState<Awaited<ReturnType<typeof setupService.supportLog>>>([]);
+  useEffect(() => {
+    void setupService.supportLog(companyId).then(setSupportLog).catch(() => setSupportLog([]));
+  }, [companyId]);
   const [company, setCompany] = useState(companyName);
   const [product, setProduct] = useState<ProductDraft | null>(null);
   const [brick, setBrick] = useState<{ b: Brick; old?: string } | null>(null);
@@ -104,6 +109,25 @@ export function SetupTab({ bricks, products, companyName, adminFieldWork, onChan
           </span>
         </label>
       </section>
+
+      {supportLog.length > 0 && (
+        <section className="space-y-2 rounded-xl border bg-card p-4">
+          <div className="flex items-center gap-1.5 text-sm font-bold">
+            <LifeBuoy className="size-4 text-brand" /> Larenex support access
+          </div>
+          <p className="text-xs text-muted-foreground">Times the Larenex team opened your company to help you.</p>
+          <ul className="divide-y text-xs">
+            {supportLog.map((l) => (
+              <li key={l.id} className="flex flex-wrap justify-between gap-2 py-1.5">
+                <span className="font-semibold">{l.user_name || "Larenex support"}</span>
+                <span className="text-muted-foreground">
+                  {new Date(l.started_at).toLocaleString()} → {l.ended_at ? new Date(l.ended_at).toLocaleTimeString() : "open now"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="space-y-2">
         <div className="flex items-center justify-between">

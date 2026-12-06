@@ -3,6 +3,7 @@ import { Toaster, toast } from "sonner";
 import {
   BarChart3,
   Briefcase,
+  LifeBuoy,
   CalendarDays,
   LogOut,
   MapPin,
@@ -114,7 +115,8 @@ export function App() {
       </>
     );
   }
-  return <Workspace user={user} />;
+  // remount on company change (support mode) so every screen reloads that company's data
+  return <Workspace key={user.companyId} user={user} />;
 }
 
 function Workspace({ user }: { user: StaffUser }) {
@@ -143,8 +145,9 @@ function Workspace({ user }: { user: StaffUser }) {
     }
   };
   const canDo = useCallback(
-    (cap: Capability) => can(role, cap) && (role !== "Admin" || adminFieldWork || !FIELD_CAPS.includes(cap)),
-    [role, adminFieldWork],
+    (cap: Capability) =>
+      can(role, cap) && !(user.support && FIELD_CAPS.includes(cap)) && (role !== "Admin" || adminFieldWork || !FIELD_CAPS.includes(cap)),
+    [role, adminFieldWork, user.support],
   );
   const [loading, setLoading] = useState(true);
   const [visitTick, setVisitTick] = useState(0);
@@ -196,6 +199,36 @@ function Workspace({ user }: { user: StaffUser }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // platform admin: open a company (support mode for a client company, plain view for their own)
+  const openCompany = async (companyId: string) => {
+    if (companyId === user.homeCompanyId) {
+      if (user.support) await setupService.supportExit();
+    } else {
+      await setupService.supportEnter(companyId);
+    }
+    try {
+      localStorage.setItem(SPACE_KEY, "company");
+      localStorage.setItem(TAB_KEY, "overview");
+    } catch {
+      /* ignore */
+    }
+    if (companyId === user.homeCompanyId && !user.support) setSpace("company");
+    else await staffAuthService.refresh();
+  };
+  const exitSupport = async () => {
+    try {
+      await setupService.supportExit();
+      try {
+        localStorage.setItem(SPACE_KEY, "platform");
+      } catch {
+        /* ignore */
+      }
+      await staffAuthService.refresh();
+    } catch (e: any) {
+      toast.error(e?.message || "Could not leave support mode");
+    }
+  };
 
   const selectTab = (id: string) => {
     setTab(id as TabId);
@@ -309,6 +342,17 @@ function Workspace({ user }: { user: StaffUser }) {
         </div>
       </header>
 
+      {user.support && (
+        <div className="sticky z-20 flex flex-wrap items-center gap-2 border-b border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 sm:px-6" style={{ top: 57 }}>
+          <LifeBuoy className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1">
+            <b>Support mode: {user.support.companyName}.</b> You are acting as this company&apos;s Admin. This entry is logged and its Admins can see it. Field work is off.
+          </span>
+          <Button size="sm" variant="outline" className="h-7 border-amber-400 bg-white text-xs font-bold" onClick={() => void exitSupport()}>
+            Exit support
+          </Button>
+        </div>
+      )}
       <div className="flex flex-1 w-full min-w-0">
         <AppSidebar items={navItems} activeId={activeTab} onSelect={selectTab} mobileOpen={navOpen} onMobileClose={() => setNavOpen(false)} hidden={sideHidden} />
         <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto p-3.5 sm:p-5 space-y-4">
@@ -334,7 +378,7 @@ function Workspace({ user }: { user: StaffUser }) {
             <ActivitiesTab
               userId={user.id}
               userName={user.displayName}
-              canRequest={canDo("request_activities")}
+              canRequest={canDo("request_activities") && !user.support}
               canApprove={can(role, "approve_activities")}
               bricks={workBricks}
               customers={customers}
@@ -345,8 +389,8 @@ function Workspace({ user }: { user: StaffUser }) {
           )}
           {activeTab === "samples" && <SamplesTab userId={user.id} canManage={can(role, "manage_samples")} products={products} staff={staff} customers={customers} adminFieldWork={adminFieldWork} />}
           {activeTab === "users" && <AdminUsersTab currentUserId={user.id} bricks={bricks} />}
-          {activeTab === "companies" && <CompaniesTab currentCompanyId={user.companyId} />}
-          {activeTab === "setup" && <SetupTab bricks={bricks} products={products} companyName={companyName} adminFieldWork={adminFieldWork} onChanged={() => void load()} />}
+          {activeTab === "companies" && <CompaniesTab currentCompanyId={user.homeCompanyId} supportCompanyId={user.support?.companyId} onOpen={openCompany} />}
+          {activeTab === "setup" && <SetupTab companyId={user.companyId} bricks={bricks} products={products} companyName={companyName} adminFieldWork={adminFieldWork} onChanged={() => void load()} />}
         </main>
       </div>
       <Toaster position="bottom-right" richColors />

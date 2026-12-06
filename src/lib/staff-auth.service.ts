@@ -26,6 +26,10 @@ export interface StaffUser {
   companyId: string;
   /** Can add and disable companies (the Larenex owner). */
   isPlatformAdmin: boolean;
+  /** The company of the person's own staff row (differs from companyId in support mode). */
+  homeCompanyId: string;
+  /** Set while the platform admin has a client company open as support (acting as its Admin). */
+  support?: { companyId: string; companyName: string; startedAt: string };
 }
 
 export interface StaffRow {
@@ -90,23 +94,32 @@ class StaffAuthService {
       .eq("user_id", authUser.id)
       .maybeSingle();
     if (error || !data || !data.active || !isStaffRole(data.role)) return null;
+    const { data: platform } = await supabase.rpc("lx_is_platform_admin");
+    let support: StaffUser["support"];
+    if (platform === true) {
+      const { data: s } = await supabase.rpc("lx_support_current");
+      const row = Array.isArray(s) ? s[0] : null;
+      if (row?.company_id) support = { companyId: row.company_id, companyName: row.company_name, startedAt: row.started_at };
+    }
+    const role: StaffRole = support ? "Admin" : data.role;
     let bricks: string[] = Array.isArray(data.bricks) ? data.bricks : [];
-    if (data.role !== "Medical Rep") {
+    if (role !== "Medical Rep") {
       // a manager works in the bricks of their whole team
       const { data: b } = await supabase.rpc("lx_scope_bricks");
       bricks = Array.isArray(b) ? (b as string[]) : bricks;
     }
-    const { data: platform } = await supabase.rpc("lx_is_platform_admin");
     return {
       id: authUser.id,
-      companyId: data.company_id,
+      companyId: support?.companyId ?? data.company_id,
+      homeCompanyId: data.company_id,
+      support,
       isPlatformAdmin: platform === true,
       email: (authUser.email || "").toLowerCase(),
       displayName: data.display_name,
-      role: data.role,
+      role,
       line: data.line || undefined,
       district: data.district || undefined,
-      managerId: data.manager_id || undefined,
+      managerId: support ? undefined : data.manager_id || undefined,
       assignedBricks: bricks,
       mustChangePassword: authUser.user_metadata?.must_change_password === true,
     };

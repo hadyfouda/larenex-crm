@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { Building2, Copy, Plus, Power, RefreshCw } from "lucide-react";
+import { Building2, Copy, LifeBuoy, LogIn, Plus, Power, RefreshCw } from "lucide-react";
 
 interface CompanyRow {
   id: string;
@@ -21,7 +21,27 @@ interface CompanyRow {
 const EMPTY = { companyName: "", adminName: "", email: "" };
 
 /** Platform admin only: every company using Larenex, and adding a new one with its first Admin. */
-export function CompaniesTab({ currentCompanyId }: { currentCompanyId: string }) {
+interface Props {
+  /** the platform admin's own (demo) company */
+  currentCompanyId: string;
+  /** the company open as support right now, if any */
+  supportCompanyId?: string;
+  /** open a company: support mode for a client, the normal view for the own company */
+  onOpen: (companyId: string) => Promise<void>;
+}
+
+export function CompaniesTab({ currentCompanyId, supportCompanyId, onOpen }: Props) {
+  const [opening, setOpening] = useState<string | null>(null);
+  const open = async (id: string) => {
+    setOpening(id);
+    try {
+      await onOpen(id);
+    } catch (e: any) {
+      toast.error(e?.message || "Could not open the company");
+    } finally {
+      setOpening(null);
+    }
+  };
   const [rows, setRows] = useState<CompanyRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [formOpen, setFormOpen] = useState(false);
@@ -91,7 +111,8 @@ export function CompaniesTab({ currentCompanyId }: { currentCompanyId: string })
       <div className="flex flex-wrap items-center gap-2">
         <div>
           <p className="text-xs text-muted-foreground">
-            Each company works in its own space: its staff, customers, plans and visits are never visible to another company.
+            Each company works in its own space: its staff, customers, plans and visits are never visible to another company. Use{" "}
+            <b>Open as support</b> to fix something inside a company as its Admin; every entry is logged and its Admins can see it.
           </p>
         </div>
         <div className="ms-auto flex gap-2">
@@ -115,18 +136,30 @@ export function CompaniesTab({ currentCompanyId }: { currentCompanyId: string })
                   Since {new Date(r.created_at).toLocaleDateString()} · {r.staff_count} active staff
                 </div>
               </div>
-              {r.id === currentCompanyId && <Badge variant="secondary">Your company</Badge>}
+              {r.id === currentCompanyId && <Badge variant="secondary">Demo / yours</Badge>}
+              {r.id === supportCompanyId && <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">Support open</Badge>}
               {!r.active && <Badge variant="destructive">Disabled</Badge>}
             </div>
             <div className="text-xs">
               <span className="text-muted-foreground">Admins: </span>
               {r.admins.length ? r.admins.join(", ") : "none"}
             </div>
-            {r.id !== currentCompanyId && (
-              <Button variant="outline" size="sm" onClick={() => void toggle(r)}>
-                <Power className="size-4" /> {r.active ? "Disable" : "Enable"}
-              </Button>
-            )}
+            <div className="flex flex-wrap gap-2">
+              {r.id === currentCompanyId ? (
+                <Button variant="outline" size="sm" disabled={!!opening} onClick={() => void open(r.id)}>
+                  <LogIn className="size-4" /> Open
+                </Button>
+              ) : (
+                <>
+                  <Button size="sm" disabled={!!opening} onClick={() => void open(r.id)}>
+                    <LifeBuoy className="size-4" /> {opening === r.id ? "Opening…" : "Open as support"}
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => void toggle(r)}>
+                    <Power className="size-4" /> {r.active ? "Disable" : "Enable"}
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
         ))}
         {!loading && rows.length === 0 && <p className="text-sm text-muted-foreground">No companies yet.</p>}

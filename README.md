@@ -88,3 +88,8 @@ The platform admin sees a **Platform / My company** switch in the header. *Platf
 ### Admin does field work
 
 Setup has an **Admin does field work** switch (off by default, `lx_companies.admin_field_work`). When it is on, Admins also get My plan, Start visit and samples in hand, so a company can start before it has reps. When it is off, Admins only follow the team.
+
+### Support access
+
+From **Companies** the platform admin can **Open as support** any client company. For up to 8 hours (or until **Exit support**) they act as that company's Admin: `lx_company()` returns that company and `lx_role()` returns `Admin`. Field work (plans, visits, activity requests) is blocked in support mode. Every entry is logged in `lx_support_sessions` and shown to the company's Admins in Setup ("Larenex support access").
+

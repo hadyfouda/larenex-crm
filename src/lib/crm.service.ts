@@ -85,6 +85,26 @@ export const setupService = {
     const { data } = await need().from("lx_companies").select("name, admin_field_work").eq("id", companyId).maybeSingle();
     return data ? { name: (data as any).name, admin_field_work: !!(data as any).admin_field_work } : null;
   },
+  /** Platform admin: open a client company as its Admin (logged), or go back. */
+  async supportEnter(companyId: string): Promise<void> {
+    const { error } = await need().rpc("lx_support_enter", { p_company: companyId });
+    fail(error);
+  },
+  async supportExit(): Promise<void> {
+    const { error } = await need().rpc("lx_support_exit");
+    fail(error);
+  },
+  /** Support sessions in this company (read by its Admins). */
+  async supportLog(companyId: string): Promise<{ id: string; user_name: string | null; started_at: string; ended_at: string | null }[]> {
+    const { data, error } = await need()
+      .from("lx_support_sessions")
+      .select("id, user_name, started_at, ended_at")
+      .eq("company_id", companyId)
+      .order("started_at", { ascending: false })
+      .limit(20);
+    fail(error);
+    return (data as any[]) || [];
+  },
   async saveAdminFieldWork(on: boolean): Promise<void> {
     const { error } = await need().rpc("lx_company_set_admin_field_work", { p_on: on });
     fail(error);

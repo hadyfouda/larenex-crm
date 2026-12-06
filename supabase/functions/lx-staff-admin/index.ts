@@ -129,9 +129,23 @@ Deno.serve(async (req: Request) => {
       return reply({ ok: true, company_id: company.id, user_id: data.user.id, temp_password: temp });
     }
 
-    // 2b) Everything else: a company Admin, for their own company only
-    if (!isCompanyAdmin || !me) return reply({ error: "Only an Admin can manage staff accounts" }, 403);
-    const companyId: string = me.company_id;
+    // 2b) Everything else: a company Admin, for their own company only.
+    //     A platform admin with an open support session (lx_support_sessions, max 8 h) acts as Admin of that company.
+    let supportCompany: string | null = null;
+    if (isPlatformAdmin) {
+      const { data: sup } = await admin
+        .from("lx_support_sessions")
+        .select("company_id")
+        .eq("user_id", caller.user.id)
+        .is("ended_at", null)
+        .gt("started_at", new Date(Date.now() - 8 * 3600 * 1000).toISOString())
+        .order("started_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      supportCompany = (sup as { company_id: string } | null)?.company_id ?? null;
+    }
+    if (!supportCompany && (!isCompanyAdmin || !me)) return reply({ error: "Only an Admin can manage staff accounts" }, 403);
+    const companyId: string = supportCompany ?? me!.company_id;
 
     // the target must be staff of the caller's company
     const inMyCompany = async (userId: string): Promise<boolean> => {
