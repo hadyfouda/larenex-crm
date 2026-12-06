@@ -105,7 +105,9 @@ export function CustomersTab({ customers, products, bricks, canEdit, canResetLoc
     });
   }, [customers, q, type, cls, brick, coverage, showInactive, stats]);
 
-  const activeList = customers.filter((c) => c.active && c.monthly_target > 0);
+  // the cards follow the filters: counts are of the customers shown in the list
+  const filtered = q.trim() !== "" || !!type || !!cls || !!brick || !!coverage || showInactive;
+  const activeList = shown.filter((c) => c.active && c.monthly_target > 0);
   const coveredCount = activeList.filter((c) => (stats.get(c.id)?.month || 0) >= c.monthly_target).length;
 
   const openNew = () =>
@@ -153,8 +155,8 @@ export function CustomersTab({ customers, products, bricks, canEdit, canResetLoc
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Customers" value={customers.filter((c) => c.active).length} />
-        <Stat label="Class A" value={customers.filter((c) => c.active && c.class === "A").length} />
+        <Stat label="Customers" value={shown.length} hint={filtered ? `filtered · ${customers.filter((c) => c.active).length} in total` : undefined} />
+        <Stat label="Class A" value={shown.filter((c) => c.class === "A").length} />
         <Stat label="Covered this month" value={`${coveredCount} / ${activeList.length}`} hint="visits ≥ monthly target" />
         <Stat label="Not visited this month" value={activeList.filter((c) => !stats.get(c.id)?.month).length} warn />
       </div>
