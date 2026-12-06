@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Check, Megaphone, Plus, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { NoBricksNotice } from "./NoBricksNotice";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -16,6 +17,8 @@ interface Props {
   bricks: string[];
   customers: Customer[];
   products: Product[];
+  isAdmin?: boolean;
+  onGoSetup?: () => void;
 }
 
 const STATUS_STYLE: Record<ActivityStatus, string> = {
@@ -41,7 +44,7 @@ interface RequestForm {
 }
 
 /** General field activities: round tables, medical days, pharmacy days, conferences, lectures. */
-export function ActivitiesTab({ userId, userName, canRequest, canApprove, bricks, customers, products }: Props) {
+export function ActivitiesTab({ userId, userName, canRequest, canApprove, bricks, customers, products, isAdmin = false, onGoSetup }: Props) {
   const [list, setList] = useState<Activity[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<"all" | ActivityStatus>("all");
@@ -163,6 +166,8 @@ export function ActivitiesTab({ userId, userName, canRequest, canApprove, bricks
           )}
         </div>
       </div>
+
+      {canRequest && bricks.length === 0 && <NoBricksNotice isAdmin={isAdmin} onGoSetup={onGoSetup} />}
 
       {shown.length === 0 && (
         <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">{loading ? "Loading…" : "No activities."}</div>

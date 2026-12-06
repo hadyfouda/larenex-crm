@@ -273,9 +273,9 @@ function Workspace({ user }: { user: StaffUser }) {
           {!activeTab && <div className="py-16 text-center text-sm text-muted-foreground">Your role has no screens yet. Contact your Admin.</div>}
           {activeTab === "overview" && <OverviewTab key={visitTick} customers={customers} products={products} staff={staff} />}
           {activeTab === "customers" && (
-            <CustomersTab customers={customers} products={products} bricks={workBricks} canEdit={can(role, "edit_customers")} canResetLocation={role === "Admin"} onChanged={() => void load()} />
+            <CustomersTab customers={customers} products={products} bricks={workBricks} canEdit={can(role, "edit_customers")} canResetLocation={role === "Admin"} onGoSetup={() => selectTab("setup")} onChanged={() => void load()} />
           )}
-          {activeTab === "plan" && <WeeklyPlanTab key={visitTick} role={role} userId={user.id} customers={customers} bricks={user.assignedBricks} />}
+          {activeTab === "plan" && <WeeklyPlanTab key={visitTick} role={role} userId={user.id} customers={customers} bricks={workBricks} />}
           {activeTab === "visits" && <VisitsTab customers={customers} products={products} staff={staff} refreshKey={visitTick} />}
           {activeTab === "attendance" && <AttendanceTab customers={customers} staff={staff} />}
           {activeTab === "activities" && (
@@ -284,9 +284,11 @@ function Workspace({ user }: { user: StaffUser }) {
               userName={user.displayName}
               canRequest={can(role, "request_activities")}
               canApprove={can(role, "approve_activities")}
-              bricks={user.assignedBricks}
+              bricks={workBricks}
               customers={customers}
               products={products}
+              isAdmin={role === "Admin"}
+              onGoSetup={() => selectTab("setup")}
             />
           )}
           {activeTab === "samples" && <SamplesTab userId={user.id} canManage={can(role, "manage_samples")} products={products} staff={staff} customers={customers} />}

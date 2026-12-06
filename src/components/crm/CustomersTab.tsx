@@ -3,6 +3,7 @@ import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import { Download, MapPin, Pencil, Phone, Plus, RefreshCw, Search, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { NoBricksNotice } from "./NoBricksNotice";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +29,8 @@ interface Props {
   canEdit: boolean;
   /** Admin only: clear a saved GPS location so the next visit saves it again */
   canResetLocation?: boolean;
+  /** Admin: open Setup (shown when there are no bricks yet) */
+  onGoSetup?: () => void;
   onChanged: () => void;
 }
 
@@ -45,7 +48,7 @@ const CLASS_STYLE: Record<CustomerClass, string> = {
   C: "bg-slate-100 text-slate-700",
 };
 
-export function CustomersTab({ customers, products, bricks, canEdit, canResetLocation = false, onChanged }: Props) {
+export function CustomersTab({ customers, products, bricks, canEdit, canResetLocation = false, onGoSetup, onChanged }: Props) {
   const [q, setQ] = useState("");
   const [type, setType] = useState<"" | CustomerType>("");
   const [cls, setCls] = useState<"" | CustomerClass>("");
@@ -199,12 +202,14 @@ export function CustomersTab({ customers, products, bricks, canEdit, canResetLoc
             <Download className="size-3.5" /> Excel
           </Button>
           {canEdit && (
-            <Button size="sm" className="h-9 gap-1.5 text-xs font-bold" onClick={openNew} disabled={bricks.length === 0} title={bricks.length ? "" : "No bricks assigned to you"}>
+            <Button size="sm" className="h-9 gap-1.5 text-xs font-bold" onClick={openNew} disabled={bricks.length === 0} title={bricks.length ? "" : "Add bricks first"}>
               <Plus className="size-3.5" /> New customer
             </Button>
           )}
         </div>
       </div>
+
+      {canEdit && bricks.length === 0 && <NoBricksNotice isAdmin={canResetLocation} onGoSetup={onGoSetup} />}
 
       <div className="overflow-x-auto rounded-xl border bg-card">
         <table className="w-full text-xs">
