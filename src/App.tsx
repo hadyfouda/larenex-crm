@@ -421,7 +421,17 @@ function Workspace({ user }: { user: StaffUser }) {
           )}
           {activeTab === "plan" && <WeeklyPlanTab key={`${visitTick}-${adminFieldWork}`} role={role} userId={user.id} customers={customers} bricks={workBricks} canWrite={canDo("write_weekly_plan")} />}
           {activeTab === "daily" && (
-            <DailyReportTab key={`${visitTick}-${adminFieldWork}`} userId={user.id} role={role} customers={customers} staff={staff} canTransfer={canDo("write_weekly_plan")} refreshKey={visitTick} />
+            <DailyReportTab
+              key={`${visitTick}-${adminFieldWork}`}
+              userId={user.id}
+              role={role}
+              customers={customers}
+              products={products}
+              staff={staff}
+              canTransfer={canDo("write_weekly_plan")}
+              canVisit={!inPlatform && canDo("make_visits")}
+              refreshKey={visitTick}
+            />
           )}
           {activeTab === "visits" && <VisitsTab customers={customers} products={products} staff={staff} refreshKey={visitTick} />}
           {activeTab === "attendance" && <AttendanceTab customers={customers} staff={staff} />}

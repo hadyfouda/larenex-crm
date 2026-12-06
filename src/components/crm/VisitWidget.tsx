@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Coaching, Customer, ExtraReason, Line, Product, StaffLite, Visit, VisitOutcome } from "@/lib/crm.types";
 import { COACHING_LABEL, CUSTOMER_TYPE_LABEL, EXTRA_REASON_LABEL, OUTCOME_LABEL, VISIT_ACTIONS } from "@/lib/crm.types";
 import {
@@ -33,6 +33,12 @@ interface VisitWidgetProps {
 }
 
 const OTHER = "__other__";
+
+/** window event: open the visit form for a customer, detail = { customerId, entry? } */
+export const OPEN_VISIT_EVENT = "larenex:open-visit";
+export function openVisitFor(customerId: string | null, entry?: PlanEntry) {
+  window.dispatchEvent(new CustomEvent(OPEN_VISIT_EVENT, { detail: { customerId, entry } }));
+}
 /** A check-in further than this from the customer's saved location is flagged. */
 export const FAR_FROM_CUSTOMER_M = 300;
 
@@ -187,6 +193,25 @@ export function VisitWidget({ userId, isRep, customers, products, staff, manager
     setCustomerId(e.customer_id || "");
     setPlanEntryId(e.id || null);
   };
+
+  // other screens (e.g. the Daily Report) open the visit of a planned customer
+  const openFor = useRef<(d: { customerId: string | null; entry?: PlanEntry }) => void>(() => {});
+  openFor.current = (d) => {
+    if (visit) {
+      if (d.customerId && visit.customer_id !== d.customerId) toast.info(`You are still in a visit at ${visit.place_name}. End it first.`);
+      void openEnd();
+      return;
+    }
+    void openStart().then(() => {
+      if (d.entry) pickFromPlan(d.entry);
+      else if (d.customerId) setCustomerId(d.customerId);
+    });
+  };
+  useEffect(() => {
+    const h = (ev: Event) => openFor.current((ev as CustomEvent).detail || {});
+    window.addEventListener(OPEN_VISIT_EVENT, h);
+    return () => window.removeEventListener(OPEN_VISIT_EVENT, h);
+  }, []);
 
   const start = async () => {
     const cust = active.find((c) => c.id === customerId);

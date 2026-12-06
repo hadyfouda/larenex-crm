@@ -3,8 +3,9 @@ import { toast } from "sonner";
 import { ArrowLeftRight, Building2, CheckCircle2, Clock, Pill, RefreshCw, Search, Stethoscope, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { visitService } from "@/lib/crm.service";
-import { CUSTOMER_TYPE_LABEL, type Customer, type StaffLite, type Visit } from "@/lib/crm.types";
+import { formatMinutes, visitMinutes, visitService } from "@/lib/crm.service";
+import { COACHING_LABEL, CUSTOMER_TYPE_LABEL, EXTRA_REASON_LABEL, OUTCOME_LABEL, type Customer, type Product, type StaffLite, type Visit } from "@/lib/crm.types";
+import { openVisitFor } from "./VisitWidget";
 import { cairoDay, segmentOf, type Segment } from "@/lib/kpi";
 import { TRANSFER_REASONS, addDays, hhmm, todayCairo, weekStartOf, weeklyPlanService, type PlanEntry } from "@/lib/weekly-plan.service";
 
@@ -12,9 +13,12 @@ interface Props {
   userId: string;
   role: string;
   customers: Customer[];
+  products: Product[];
   staff: StaffLite[];
   /** the signed-in person writes their own plan, so they can move their visits */
   canTransfer: boolean;
+  /** the signed-in person makes GPS visits (the Start visit button is shown) */
+  canVisit: boolean;
   refreshKey?: number;
 }
 
@@ -36,7 +40,7 @@ function doneVisit(e: Entry, visits: Visit[]): Visit | undefined {
 }
 
 /** MR Daily Report: the day's planned interactions, what is done and what remains; move visits to other days. */
-export function DailyReportTab({ userId, role, customers, staff, canTransfer, refreshKey }: Props) {
+export function DailyReportTab({ userId, role, customers, products, staff, canTransfer, canVisit, refreshKey }: Props) {
   const today = todayCairo();
   const [day, setDay] = useState(today);
   const isRep = role === "Medical Rep";
@@ -48,6 +52,7 @@ export function DailyReportTab({ userId, role, customers, staff, canTransfer, re
   const [tab, setTab] = useState<Tab>("all");
   const [q, setQ] = useState("");
   const [transferOpen, setTransferOpen] = useState(false);
+  const [details, setDetails] = useState<{ e: Entry; v: Visit } | null>(null);
 
   const custById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);
   const who = rep || reps[0]?.user_id || userId;
@@ -85,6 +90,15 @@ export function DailyReportTab({ userId, role, customers, staff, canTransfer, re
   const shown = rows.filter((r) => (tab === "all" || r.seg === tab) && (!q.trim() || r.e.place_name.toLowerCase().includes(q.trim().toLowerCase())));
   const count = (t: Tab) => rows.filter((r) => t === "all" || r.seg === t).length;
   const canMove = canTransfer && who === userId;
+
+  const openEntry = (e: Entry, v?: Visit) => {
+    if (v && !v.check_out_at && v.user_id === userId && canVisit) return openVisitFor(e.customer_id, e); // finish the report
+    if (v) return setDetails({ e, v });
+    if (who !== userId || !canVisit) return toast.info(`${e.place_name} has not been visited yet.`);
+    if (e.day > today) return toast.info(`This visit is planned for ${shortDate(e.day)}. Start it on that day, or move it with Multiple-Transfer.`);
+    if (e.day < today) return toast.info("This visit was missed. Use Multiple-Transfer to move it to another day.");
+    openVisitFor(e.customer_id, e);
+  };
 
   return (
     <div className="space-y-4">
@@ -152,7 +166,12 @@ export function DailyReportTab({ userId, role, customers, staff, canTransfer, re
             const missed = !v && day < today;
             const Icon = seg === "hco" ? Building2 : seg === "pharmacy" ? Pill : Stethoscope;
             return (
-              <div key={e.id} className="flex overflow-hidden rounded-xl border bg-background">
+              <button
+                key={e.id}
+                type="button"
+                onClick={() => openEntry(e, v)}
+                className="flex w-full overflow-hidden rounded-xl border bg-background text-left transition-colors hover:border-primary/40 hover:bg-muted/30 cursor-pointer"
+              >
                 <div className={`w-1.5 shrink-0 ${v ? "bg-emerald-500" : missed ? "bg-red-500" : "bg-gray-400"}`} />
                 <div className="flex flex-1 items-center gap-3 p-3">
                   <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
@@ -180,14 +199,59 @@ export function DailyReportTab({ userId, role, customers, staff, canTransfer, re
                     </div>
                   </div>
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>
       </div>
 
+      <Dialog open={!!details} onOpenChange={(o) => !o && setDetails(null)}>
+        <DialogContent className="sm:max-w-md">
+          {details && (
+            <>
+              <DialogHeader>
+                <DialogTitle>{details.e.place_name}</DialogTitle>
+                <DialogDescription>
+                  {details.v.staff_name} · {new Date(details.v.check_in_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} · {formatMinutes(visitMinutes(details.v))}
+                </DialogDescription>
+              </DialogHeader>
+              <VisitFacts v={details.v} products={products} customers={custById} staff={staff} />
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
       {canMove && <TransferDialog open={transferOpen} onOpenChange={setTransferOpen} userId={userId} customers={customers} defaultMonth={day.slice(0, 7)} onDone={() => void load()} />}
     </div>
+  );
+}
+
+function VisitFacts({ v, products, customers, staff }: { v: Visit; products: Product[]; customers: Map<string, Customer>; staff: StaffLite[] }) {
+  const prod = (id: string) => products.find((p) => p.id === id)?.name || "—";
+  const rows: [string, string][] = [
+    ["Status", v.check_out_at ? "Report submitted" : "In the visit now"],
+    ["Outcome", v.outcome ? OUTCOME_LABEL[v.outcome] : ""],
+    ["Products", (v.products || []).map(prod).join(", ")],
+    ["Extra products", v.extra_products?.length ? v.extra_products.map(prod).join(", ") : v.extra_reason ? `None (${EXTRA_REASON_LABEL[v.extra_reason]})` : ""],
+    ["Related HCPs", (v.related_hcps || []).map((id) => customers.get(id)?.name || "—").join(", ")],
+    ["Coaching", v.coaching ? COACHING_LABEL[v.coaching] : ""],
+    ["Double visit with", v.joint_with ? staff.find((s) => s.user_id === v.joint_with)?.display_name || "Manager" : ""],
+    ["Gift", v.gift_id ? prod(v.gift_id) : ""],
+    ["Actions", (v.actions || []).join("; ")],
+    ["Comments", v.feedback || ""],
+    ["Next step", v.next_step || ""],
+  ];
+  return (
+    <dl className="space-y-1.5 text-xs">
+      {rows
+        .filter(([, val]) => val)
+        .map(([k, val]) => (
+          <div key={k} className="grid grid-cols-[110px_1fr] gap-2">
+            <dt className="font-semibold text-muted-foreground">{k}</dt>
+            <dd>{val}</dd>
+          </div>
+        ))}
+    </dl>
   );
 }
 
