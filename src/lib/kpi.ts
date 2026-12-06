@@ -73,7 +73,7 @@ export const KPI_DEFS: KpiDef[] = [
   { key: "hcoCalls", label: "HCO calls / day", short: "HCO/day", target: "hco_calls_per_day", unit: "", decimals: 1, kind: "min", hint: "Hospital / clinic visits per day with HCO visits", placeholder: 2 },
   { key: "pharmacyCalls", label: "Pharmacy calls / day", short: "Pharm./day", target: "pharmacy_calls_per_day", unit: "", decimals: 1, kind: "min", hint: "Pharmacy visits per day with pharmacy visits", placeholder: 8 },
   { key: "coverage", label: "Customer coverage", short: "Coverage", target: "coverage_pct", unit: "%", decimals: 0, kind: "min", hint: "List customers visited at least once this month", placeholder: 90 },
-  { key: "frequency", label: "Reported vs requested", short: "Frequency", target: "frequency_pct", unit: "%", decimals: 0, kind: "min", hint: "Visits made against the visits required by each customer's monthly target", placeholder: 90 },
+  { key: "frequency", label: "Frequency", short: "Frequency", target: "frequency_pct", unit: "%", decimals: 0, kind: "min", hint: "Customers that got all the visits of their monthly target", placeholder: 90 },
   { key: "classA", label: "Class A at target", short: "Class A", target: "class_a_pct", unit: "%", decimals: 0, kind: "min", hint: "Class A customers that got all their monthly visits", placeholder: 100 },
   { key: "fieldDays", label: "Working days", short: "Work days", target: "field_days", unit: "", decimals: 0, kind: "min", hint: "Days with at least one visit (target = requested working days)", placeholder: 20 },
   { key: "plan", label: "Reported vs planned", short: "Plan", target: "plan_pct", unit: "%", decimals: 0, kind: "min", hint: "Planned customer visits that were made", placeholder: 85 },
@@ -113,6 +113,8 @@ export interface RepKpis {
     visits: number;
     covered: number;
     requested: number;
+    targeted: number;
+    atTarget: number;
     reported: number;
     classA: number;
     classAReached: number;
@@ -217,6 +219,7 @@ export function computeRepKpis(args: {
   const targetedList = list.filter((c) => c.monthly_target > 0);
   const classAList = targetedList.filter((c) => c.class === "A");
   const classAReached = classAList.filter((c) => (per.get(c.id) || 0) >= c.monthly_target).length;
+  const atTarget = targetedList.filter((c) => (per.get(c.id) || 0) >= c.monthly_target).length;
   const requested = seg.hcp.requested + seg.hco.requested + seg.pharmacy.requested;
   const reported = seg.hcp.reported + seg.hco.reported + seg.pharmacy.reported;
   const covered = list.filter((c) => (per.get(c.id) || 0) > 0).length;
@@ -232,7 +235,7 @@ export function computeRepKpis(args: {
       hcoCalls: seg.hco.perDay,
       pharmacyCalls: seg.pharmacy.perDay,
       coverage: pct(covered, list.length),
-      frequency: Math.min(100, pct(reported, requested)),
+      frequency: pct(atTarget, targetedList.length),
       classA: pct(classAReached, classAList.length),
       fieldDays: days.size,
       plan: pct(planDone, planned),
@@ -245,6 +248,8 @@ export function computeRepKpis(args: {
       covered,
       requested,
       reported,
+      targeted: targetedList.length,
+      atTarget,
       classA: classAList.length,
       classAReached,
       planned,
@@ -351,3 +356,10 @@ export const kpiService = {
     if (error) throw new Error(error.message);
   },
 };
+
+/** Working days (every day but Friday) from start to end, both YYYY-MM-DD and inclusive. */
+export function workingDaysBetween(start: string, end: string): number {
+  let n = 0;
+  for (let d = new Date(`${start}T00:00:00Z`); d.toISOString().slice(0, 10) <= end; d.setUTCDate(d.getUTCDate() + 1)) if (d.getUTCDay() !== 5) n += 1;
+  return n;
+}

@@ -11,6 +11,7 @@ import { visitFlags } from "./VisitsTab";
 import { AchievementDonut } from "./AchievementDonut";
 import { buildSalesLines, quarterOf, salesService, totals, type SalesRow, type SalesTarget } from "@/lib/sales.service";
 import { todayCairo } from "@/lib/weekly-plan.service";
+import { workingDaysBetween } from "@/lib/kpi";
 
 interface Props {
   customers: Customer[];
@@ -62,15 +63,21 @@ export function OverviewTab({ customers, products, staff, showSales, salesScope 
   }, [load]);
 
   const custById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);
-  const active = customers.filter((c) => c.active && c.monthly_target > 0);
+  const list = customers.filter((c) => c.active);
+  const active = list.filter((c) => c.monthly_target > 0);
 
   const k = useMemo(() => {
     const perCustomer = new Map<string, number>();
     for (const v of visits) if (v.customer_id) perCustomer.set(v.customer_id, (perCustomer.get(v.customer_id) || 0) + 1);
-    const covered = active.filter((c) => (perCustomer.get(c.id) || 0) >= c.monthly_target).length;
-    const classA = active.filter((c) => c.class === "A");
-    const coveredA = classA.filter((c) => (perCustomer.get(c.id) || 0) >= c.monthly_target).length;
-    const reached = active.filter((c) => (perCustomer.get(c.id) || 0) > 0).length;
+    // coverage: customers visited at least once; frequency: customers that got all their monthly target visits
+    const covered = list.filter((c) => (perCustomer.get(c.id) || 0) > 0).length;
+    const atTarget = active.filter((c) => (perCustomer.get(c.id) || 0) >= c.monthly_target).length;
+    const reached = covered;
+    // call rate: visits this month / working days so far (every day but Friday), per rep
+    const today = todayCairo();
+    const workDays = workingDaysBetween(`${today.slice(0, 7)}-01`, today);
+    const repCount = Math.max(1, new Set([...staff.filter((s) => s.active && s.role === "Medical Rep").map((s) => s.user_id), ...visits.map((v) => v.user_id)]).size);
+    const callRate = workDays ? visits.length / workDays / repCount : 0;
     const flagged = visits.filter((v) => visitFlags(v, v.customer_id ? custById.get(v.customer_id) : undefined).length).length;
     const fieldDays = new Set(visits.map((v) => `${v.user_id}|${dayKey(v.check_in_at)}`)).size;
 
@@ -113,8 +120,8 @@ export function OverviewTab({ customers, products, staff, showSales, salesScope 
       return { day: String(i + 1), visits: perDay.get(key) || 0 };
     });
 
-    return { covered, classA: classA.length, coveredA, reached, flagged, fieldDays, planned, done, mentions, reps, series };
-  }, [visits, plans, active, custById, staff]);
+    return { covered, atTarget, workDays, repCount, callRate, reached, flagged, fieldDays, planned, done, mentions, reps, series };
+  }, [visits, plans, list, active, custById, staff]);
 
   const productRows = [...k.mentions.entries()]
     .map(([id, n]) => ({ p: products.find((x) => x.id === id), n }))
@@ -146,10 +153,15 @@ export function OverviewTab({ customers, products, staff, showSales, salesScope 
         );
       })()}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Visits this month" value={visits.length} hint={`${k.fieldDays} field days · ${k.fieldDays ? (visits.length / k.fieldDays).toFixed(1) : 0} per day`} />
-        <Stat label="Coverage" value={`${pct(k.covered, active.length)}%`} hint={`${k.covered} of ${active.length} customers at monthly target`} />
-        <Stat label="Class A coverage" value={`${pct(k.coveredA, k.classA)}%`} hint={`${k.coveredA} of ${k.classA} key customers`} />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <Stat label="Visits this month" value={visits.length} hint={`${k.fieldDays} field days`} />
+        <Stat label="Coverage" value={`${pct(k.covered, list.length)}%`} hint={`${k.covered} of ${list.length} customers visited at least once`} />
+        <Stat label="Frequency" value={`${pct(k.atTarget, active.length)}%`} hint={`${k.atTarget} of ${active.length} customers got all their target visits`} />
+        <Stat
+          label="Call rate"
+          value={k.callRate.toFixed(1)}
+          hint={`${visits.length} visits ÷ ${k.workDays} working days${k.repCount > 1 ? ` ÷ ${k.repCount} reps` : ""}`}
+        />
         <Stat label="Plan done this week" value={`${pct(k.done, k.planned)}%`} hint={`${k.done} of ${k.planned} planned visits`} />
       </div>
 
@@ -199,7 +211,7 @@ export function OverviewTab({ customers, products, staff, showSales, salesScope 
                 <th className="p-2.5 font-semibold">Rep</th>
                 <th className="p-2.5 font-semibold">Visits</th>
                 <th className="p-2.5 font-semibold">Field days</th>
-                <th className="p-2.5 font-semibold">Per day</th>
+                <th className="p-2.5 font-semibold">Call rate</th>
                 <th className="p-2.5 font-semibold">Customers reached</th>
                 <th className="p-2.5 font-semibold">Double visits</th>
                 <th className="p-2.5 font-semibold">GPS flags</th>
@@ -213,7 +225,7 @@ export function OverviewTab({ customers, products, staff, showSales, salesScope 
                     <td className="p-2.5 font-semibold">{r.name}</td>
                     <td className="p-2.5 font-mono font-bold">{r.visits}</td>
                     <td className="p-2.5 font-mono">{r.days.size}</td>
-                    <td className="p-2.5 font-mono">{r.days.size ? (r.visits / r.days.size).toFixed(1) : "—"}</td>
+                    <td className="p-2.5 font-mono">{k.workDays ? (r.visits / k.workDays).toFixed(1) : "—"}</td>
                     <td className="p-2.5 font-mono">{r.customers.size}</td>
                     <td className="p-2.5 font-mono">{r.joint}</td>
                     <td className={`p-2.5 font-mono ${r.flagged ? "text-amber-700 font-bold" : ""}`}>{r.flagged}</td>

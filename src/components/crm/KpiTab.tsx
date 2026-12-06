@@ -307,7 +307,7 @@ function KpiCard({ d, row }: { d: KpiDef; row: RepRow }) {
   const s = row.k.seg;
   const sub: Record<string, string> = {
     coverage: `${det.covered} of ${det.listSize} customers`,
-    frequency: `${det.reported} of ${det.requested} required visits`,
+    frequency: `${det.atTarget} of ${det.targeted} customers at monthly target`,
     classA: `${det.classAReached} of ${det.classA} class A`,
     plan: `${det.planDone} of ${det.planned} planned visits`,
     gps: `${det.flagged} of ${det.visits} visits`,
