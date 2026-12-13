@@ -50,6 +50,79 @@ function StatusPill({ status }: { status: PlanStatus }) {
 const field =
   "h-9 w-full rounded-md border bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-60";
 
+const PURPOSE_OPTIONS = PLAN_PURPOSES.map((p) => (
+  <option key={p} value={p}>
+    {p}
+  </option>
+));
+
+/** One editable visit of the list view. Memoized: typing in one row does not re-render the others. */
+const PlanRow = React.memo(function PlanRow({
+  r,
+  placeOptions,
+  brickOptions,
+  onPick,
+  onPatch,
+  onRemove,
+}: {
+  r: Draft;
+  /** the customer <option>s, built once for every row */
+  placeOptions: React.ReactNode;
+  brickOptions: React.ReactNode;
+  onPick: (key: string, value: string) => void;
+  onPatch: (key: string, p: Partial<Draft>) => void;
+  onRemove: (key: string) => void;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-2 p-3 sm:grid-cols-6">
+      <div className="sm:col-span-3">
+        <select className={field} value={r.other ? "__other" : r.customer_id || ""} onChange={(e) => onPick(r.key, e.target.value)} aria-label="Place">
+          {placeOptions}
+        </select>
+      </div>
+      <div className="sm:col-span-3">
+        <select className={field} value={r.purpose || ""} onChange={(e) => onPatch(r.key, { purpose: e.target.value })} aria-label="Purpose">
+          {PURPOSE_OPTIONS}
+        </select>
+      </div>
+      {r.other && (
+        <>
+          <input
+            className={`${field} sm:col-span-3`}
+            placeholder="Place name"
+            maxLength={120}
+            value={r.place_name}
+            onChange={(e) => onPatch(r.key, { place_name: e.target.value })}
+          />
+          <select className={`${field} sm:col-span-3`} value={r.brick} onChange={(e) => onPatch(r.key, { brick: e.target.value })} aria-label="Brick">
+            <option value="" disabled>
+              Brick…
+            </option>
+            {brickOptions}
+          </select>
+        </>
+      )}
+      <div className="flex items-center gap-2 sm:col-span-2">
+        <input type="time" className={field} value={hhmm(r.time_from)} onChange={(e) => onPatch(r.key, { time_from: e.target.value || null })} aria-label="From" />
+        <span className="text-xs text-muted-foreground">to</span>
+        <input type="time" className={field} value={hhmm(r.time_to)} onChange={(e) => onPatch(r.key, { time_to: e.target.value || null })} aria-label="To" />
+      </div>
+      <input
+        className={`${field} sm:col-span-3`}
+        placeholder="Note (optional)"
+        maxLength={300}
+        value={r.note || ""}
+        onChange={(e) => onPatch(r.key, { note: e.target.value || null })}
+      />
+      <div className="flex justify-end sm:col-span-1">
+        <Button size="icon" variant="ghost" onClick={() => onRemove(r.key)} className="size-9 text-rose-600" aria-label="Remove visit">
+          <Trash2 className="size-4" />
+        </Button>
+      </div>
+    </div>
+  );
+});
+
 /** One line of a plan: where, when, what. */
 function EntryLine({ e, who, status, done }: { e: PlanEntry; who?: string; status?: PlanStatus; done?: boolean }) {
   return (
@@ -194,14 +267,55 @@ function RepEditor({
       ...r,
       { key: newKey(), other: false, day, brick: "", customer_id: null, place_name: "", purpose: PLAN_PURPOSES[0], time_from: null, time_to: null, note: null },
     ]);
-  const patch = (key: string, p: Partial<Draft>) => setRows((r) => r.map((x) => (x.key === key ? { ...x, ...p } : x)));
-  const remove = (key: string) => setRows((r) => r.filter((x) => x.key !== key));
+  // stable (functional updates) so the memoized rows only re-render when their own row changes
+  const patch = useCallback((key: string, p: Partial<Draft>) => setRows((r) => r.map((x) => (x.key === key ? { ...x, ...p } : x))), []);
+  const remove = useCallback((key: string) => setRows((r) => r.filter((x) => x.key !== key)), []);
 
-  const pickPlace = (key: string, value: string) => {
-    if (value === "__other") return patch(key, { other: true, customer_id: null, place_name: "", brick: "" });
-    const a = customers.find((x) => x.id === value);
-    if (a) patch(key, { other: false, customer_id: a.id, place_name: a.name, brick: a.brick });
-  };
+  const pickPlace = useCallback(
+    (key: string, value: string) => {
+      if (value === "__other") return patch(key, { other: true, customer_id: null, place_name: "", brick: "" });
+      const a = customers.find((x) => x.id === value);
+      if (a) patch(key, { other: false, customer_id: a.id, place_name: a.name, brick: a.brick });
+    },
+    [customers, patch]
+  );
+
+  // the customer <option>s (every customer, grouped by brick), built once and shared by every row
+  const placeOptions = useMemo(
+    () => (
+      <>
+        <option value="" disabled>
+          Choose a customer…
+        </option>
+        {byBrick.map(([brick, list]) => (
+          <optgroup key={brick} label={brick}>
+            {list.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+                {a.specialty ? ` · ${a.specialty}` : ""} ({a.class})
+              </option>
+            ))}
+          </optgroup>
+        ))}
+        <option value="__other">Other place (event, office…)</option>
+      </>
+    ),
+    [byBrick]
+  );
+  const brickOptions = useMemo(
+    () =>
+      brickChoices.map((b) => (
+        <option key={b} value={b}>
+          {b}
+        </option>
+      )),
+    [brickChoices]
+  );
+  // the calendar hands back the whole list: keep unchanged entries as the same objects
+  const onCalendarChange = useCallback(
+    (next: CalEntry[]) => setRows(next.map((e) => (typeof e.other === "boolean" ? (e as Draft) : { ...e, other: !!e.other }))),
+    []
+  );
 
   const problem = (): string | null => {
     for (const r of rows) {
@@ -306,7 +420,7 @@ function RepEditor({
           bricks={brickChoices}
           editable
           visited={visited}
-          onChange={(next: CalEntry[]) => setRows(next.map((e) => ({ ...e, other: !!e.other })))}
+          onChange={onCalendarChange}
         />
         {actions}
       </div>
@@ -337,78 +451,7 @@ function RepEditor({
             ) : (
               <div className="divide-y">
                 {dayRows.map((r) => (
-                  <div key={r.key} className="grid grid-cols-1 gap-2 p-3 sm:grid-cols-6">
-                    <div className="sm:col-span-3">
-                      <select
-                        className={field}
-                        value={r.other ? "__other" : r.customer_id || ""}
-                        onChange={(e) => pickPlace(r.key, e.target.value)}
-                        aria-label="Place"
-                      >
-                        <option value="" disabled>
-                          Choose a customer…
-                        </option>
-                        {byBrick.map(([brick, list]) => (
-                          <optgroup key={brick} label={brick}>
-                            {list.map((a) => (
-                              <option key={a.id} value={a.id}>
-                                {a.name}
-                                {a.specialty ? ` · ${a.specialty}` : ""} ({a.class})
-                              </option>
-                            ))}
-                          </optgroup>
-                        ))}
-                        <option value="__other">Other place (event, office…)</option>
-                      </select>
-                    </div>
-                    <div className="sm:col-span-3">
-                      <select className={field} value={r.purpose || ""} onChange={(e) => patch(r.key, { purpose: e.target.value })} aria-label="Purpose">
-                        {PLAN_PURPOSES.map((p) => (
-                          <option key={p} value={p}>
-                            {p}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    {r.other && (
-                      <>
-                        <input
-                          className={`${field} sm:col-span-3`}
-                          placeholder="Place name"
-                          maxLength={120}
-                          value={r.place_name}
-                          onChange={(e) => patch(r.key, { place_name: e.target.value })}
-                        />
-                        <select className={`${field} sm:col-span-3`} value={r.brick} onChange={(e) => patch(r.key, { brick: e.target.value })} aria-label="Brick">
-                          <option value="" disabled>
-                            Brick…
-                          </option>
-                          {brickChoices.map((b) => (
-                            <option key={b} value={b}>
-                              {b}
-                            </option>
-                          ))}
-                        </select>
-                      </>
-                    )}
-                    <div className="flex items-center gap-2 sm:col-span-2">
-                      <input type="time" className={field} value={hhmm(r.time_from)} onChange={(e) => patch(r.key, { time_from: e.target.value || null })} aria-label="From" />
-                      <span className="text-xs text-muted-foreground">to</span>
-                      <input type="time" className={field} value={hhmm(r.time_to)} onChange={(e) => patch(r.key, { time_to: e.target.value || null })} aria-label="To" />
-                    </div>
-                    <input
-                      className={`${field} sm:col-span-3`}
-                      placeholder="Note (optional)"
-                      maxLength={300}
-                      value={r.note || ""}
-                      onChange={(e) => patch(r.key, { note: e.target.value || null })}
-                    />
-                    <div className="flex justify-end sm:col-span-1">
-                      <Button size="icon" variant="ghost" onClick={() => remove(r.key)} className="size-9 text-rose-600" aria-label="Remove visit">
-                        <Trash2 className="size-4" />
-                      </Button>
-                    </div>
-                  </div>
+                  <PlanRow key={r.key} r={r} placeOptions={placeOptions} brickOptions={brickOptions} onPick={pickPlace} onPatch={patch} onRemove={remove} />
                 ))}
               </div>
             )}

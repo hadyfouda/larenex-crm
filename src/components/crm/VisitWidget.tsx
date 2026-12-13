@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { Coaching, Customer, ExtraReason, Line, Product, StaffLite, Visit, VisitOutcome } from "@/lib/crm.types";
 import { COACHING_LABEL, CUSTOMER_TYPE_LABEL, EXTRA_REASON_LABEL, OUTCOME_LABEL, VISIT_ACTIONS } from "@/lib/crm.types";
 import {
@@ -79,10 +79,18 @@ export function VisitWidget({ userId, isRep, customers, products, staff, manager
   const [actionPick, setActionPick] = useState("");
 
   const active = useMemo(() => customers.filter((c) => c.active).sort((a, b) => a.name.localeCompare(b.name)), [customers]);
+  // lower-case search text per customer, built once per customer list (not on every keystroke)
+  const activeHay = useMemo(
+    () => active.map((c) => ({ c, all: `${c.name} ${c.specialty} ${c.brick}`.toLowerCase(), doc: `${c.name} ${c.specialty}`.toLowerCase() })),
+    [active]
+  );
+  // typing stays responsive; the filtered lists catch up in a background render
+  const deferredSearch = useDeferredValue(search);
+  const deferredHcpQ = useDeferredValue(hcpQ);
   const shown = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return (q ? active.filter((c) => `${c.name} ${c.specialty} ${c.brick}`.toLowerCase().includes(q)) : active).slice(0, 300);
-  }, [active, search]);
+    const q = deferredSearch.trim().toLowerCase();
+    return (q ? activeHay.filter((h) => h.all.includes(q)).map((h) => h.c) : active).slice(0, 300);
+  }, [active, activeHay, deferredSearch]);
   const managers = staff.filter((s) => s.active && s.user_id !== userId && ["District Manager", "Line Sales Manager", "Admin"].includes(s.role));
   const allOurs = products.filter((p) => p.active && !p.is_competitor && !p.is_gift);
   const myLine = lines.find((l) => l.name === staff.find((s) => s.user_id === userId)?.line);
@@ -95,12 +103,13 @@ export function VisitWidget({ userId, isRep, customers, products, staff, manager
   // an HCO or pharmacy visit records the doctors met there (interaction coverage)
   const asksHcps = !!visitCustomer && visitCustomer.customer_type !== "doctor";
   const doctors = useMemo(() => {
-    const q = hcpQ.trim().toLowerCase();
-    return active
-      .filter((c) => c.customer_type === "doctor" && (!q || `${c.name} ${c.specialty}`.toLowerCase().includes(q)))
+    const q = deferredHcpQ.trim().toLowerCase();
+    return activeHay
+      .filter((h) => h.c.customer_type === "doctor" && (!q || h.doc.includes(q)))
+      .map((h) => h.c)
       .sort((a, b) => Number(b.brick === visitCustomer?.brick) - Number(a.brick === visitCustomer?.brick) || a.name.localeCompare(b.name))
       .slice(0, 80);
-  }, [active, hcpQ, visitCustomer?.brick]);
+  }, [activeHay, deferredHcpQ, visitCustomer?.brick]);
   const mainChosen = discussed.filter((id) => ours.some((p) => p.id === id));
   const draftKey = visit ? `larenex.visitDraft.${visit.id}` : "";
 

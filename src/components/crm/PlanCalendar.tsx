@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Customer, CustomerType } from "@/lib/crm.types";
 import { CUSTOMER_TYPE_LABEL } from "@/lib/crm.types";
 import { PLAN_PURPOSES, addDays, hhmm, todayCairo, type PlanEntry } from "@/lib/weekly-plan.service";
@@ -80,7 +80,58 @@ const initials = (name: string) =>
     .join("")
     .toUpperCase();
 
-function CustomerPanel({
+/** Per-customer values the panel needs, worked out once per customer list (not on every keystroke or drag). */
+interface PanelItem {
+  c: Customer;
+  kind: Kind;
+  initials: string;
+  /** lower-case "name specialty brick" for the search box */
+  hay: string;
+}
+
+const PanelRow = React.memo(function PanelRow({
+  item,
+  planned,
+  isSelected,
+  onToggle,
+}: {
+  item: PanelItem;
+  planned: number;
+  isSelected: boolean;
+  onToggle: (id: string) => void;
+}) {
+  const { c, kind } = item;
+  return (
+    <button
+      type="button"
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData("text/plain", `new:${c.id}`);
+        e.dataTransfer.effectAllowed = "copy";
+      }}
+      onClick={() => onToggle(c.id)}
+      className={`flex w-full items-center gap-2.5 rounded-lg border p-2 text-left cursor-grab active:cursor-grabbing ${isSelected ? "border-primary bg-primary/5 ring-2 ring-primary/30" : "hover:bg-muted/60"}`}
+    >
+      <span className={`flex size-9 shrink-0 items-center justify-center rounded-full text-[11px] font-black text-white ${KIND_STYLE[kind].dot}`}>
+        {item.initials}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13px] font-bold">{c.name}</span>
+        <span className="block truncate text-[11px] text-muted-foreground">
+          {c.specialty || CUSTOMER_TYPE_LABEL[c.customer_type]} · {c.brick}
+        </span>
+      </span>
+      <span className="flex shrink-0 flex-col items-end gap-0.5">
+        <span className="rounded border border-amber-300 bg-amber-50 px-1.5 text-[10px] font-black text-amber-800">{c.class}</span>
+        <span className={`text-[10px] font-semibold ${planned ? "text-emerald-700" : "text-muted-foreground"}`}>
+          {planned} wk · {c.monthly_target}/mo
+        </span>
+      </span>
+    </button>
+  );
+});
+
+const CustomerPanel = React.memo(function CustomerPanel({
   customers,
   plannedCount,
   selected,
@@ -89,17 +140,32 @@ function CustomerPanel({
   customers: Customer[];
   plannedCount: Map<string, number>;
   selected: string | null;
-  onSelect: (id: string | null) => void;
+  /** a state setter: called with an updater so its identity can stay stable */
+  onSelect: React.Dispatch<React.SetStateAction<string | null>>;
 }) {
   const [tab, setTab] = useState<"all" | Kind>("all");
   const [q, setQ] = useState("");
+  // typing stays responsive; the list catches up in a background render
+  const deferredQ = useDeferredValue(q);
+  // active customers, sorted once (class, then name); filtering keeps this order
+  const items = useMemo<PanelItem[]>(
+    () =>
+      customers
+        .filter((c) => c.active)
+        .sort((a, b) => a.class.localeCompare(b.class) || a.name.localeCompare(b.name))
+        .map((c) => ({
+          c,
+          kind: kindOf(c.customer_type),
+          initials: initials(c.name) || "?",
+          hay: `${c.name} ${c.specialty} ${c.brick}`.toLowerCase(),
+        })),
+    [customers]
+  );
   const list = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return customers
-      .filter((c) => c.active && (tab === "all" || kindOf(c.customer_type) === tab))
-      .filter((c) => !needle || `${c.name} ${c.specialty} ${c.brick}`.toLowerCase().includes(needle))
-      .sort((a, b) => a.class.localeCompare(b.class) || a.name.localeCompare(b.name));
-  }, [customers, tab, q]);
+    const needle = deferredQ.trim().toLowerCase();
+    return items.filter((it) => (tab === "all" || it.kind === tab) && (!needle || it.hay.includes(needle)));
+  }, [items, tab, deferredQ]);
+  const toggle = useCallback((id: string) => onSelect((cur) => (cur === id ? null : id)), [onSelect]);
 
   return (
     <div className="flex min-h-0 flex-col rounded-xl border bg-card">
@@ -132,49 +198,19 @@ function CustomerPanel({
           type="button"
           draggable
           onDragStart={(e) => e.dataTransfer.setData("text/plain", "new:__other")}
-          onClick={() => onSelect(selected === "__other" ? null : "__other")}
+          onClick={() => toggle("__other")}
           className={`flex w-full items-center gap-2 rounded-lg border border-dashed p-2 text-left text-xs font-bold cursor-pointer ${selected === "__other" ? "border-primary bg-primary/5" : "hover:bg-muted"}`}
         >
           <Plus className="size-4" /> Other place (event, office…)
         </button>
-        {list.map((c) => {
-          const kind = kindOf(c.customer_type);
-          const planned = plannedCount.get(c.id) || 0;
-          return (
-            <button
-              key={c.id}
-              type="button"
-              draggable
-              onDragStart={(e) => {
-                e.dataTransfer.setData("text/plain", `new:${c.id}`);
-                e.dataTransfer.effectAllowed = "copy";
-              }}
-              onClick={() => onSelect(selected === c.id ? null : c.id)}
-              className={`flex w-full items-center gap-2.5 rounded-lg border p-2 text-left cursor-grab active:cursor-grabbing ${selected === c.id ? "border-primary bg-primary/5 ring-2 ring-primary/30" : "hover:bg-muted/60"}`}
-            >
-              <span className={`flex size-9 shrink-0 items-center justify-center rounded-full text-[11px] font-black text-white ${KIND_STYLE[kind].dot}`}>
-                {initials(c.name) || "?"}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] font-bold">{c.name}</span>
-                <span className="block truncate text-[11px] text-muted-foreground">
-                  {c.specialty || CUSTOMER_TYPE_LABEL[c.customer_type]} · {c.brick}
-                </span>
-              </span>
-              <span className="flex shrink-0 flex-col items-end gap-0.5">
-                <span className="rounded border border-amber-300 bg-amber-50 px-1.5 text-[10px] font-black text-amber-800">{c.class}</span>
-                <span className={`text-[10px] font-semibold ${planned ? "text-emerald-700" : "text-muted-foreground"}`}>
-                  {planned} wk · {c.monthly_target}/mo
-                </span>
-              </span>
-            </button>
-          );
-        })}
+        {list.map((it) => (
+          <PanelRow key={it.c.id} item={it} planned={plannedCount.get(it.c.id) || 0} isSelected={selected === it.c.id} onToggle={toggle} />
+        ))}
         {list.length === 0 && <div className="p-4 text-center text-xs text-muted-foreground">No customers here.</div>}
       </div>
     </div>
   );
-}
+});
 
 // ---------------------------------------------------------------- entry dialog (purpose, time, note)
 
@@ -276,6 +312,158 @@ function EntryDialog({
   );
 }
 
+// ---------------------------------------------------------------- calendar cells and chips
+
+/** One placed visit. Declared at module level and memoized so it is not remounted (which would cancel a drag). */
+const Chip = React.memo(function Chip({
+  e,
+  customer,
+  done,
+  editable,
+  onEdit,
+  onRemove,
+}: {
+  e: CalEntry;
+  customer: Customer | undefined;
+  done: boolean;
+  editable: boolean;
+  onEdit: (key: string) => void;
+  onRemove: (key: string) => void;
+}) {
+  const c = customer;
+  const kind = e.customer_id ? kindOf(c?.customer_type) : "other";
+  return (
+    <div
+      draggable={editable}
+      onDragStart={(ev) => {
+        ev.stopPropagation();
+        ev.dataTransfer.setData("text/plain", `move:${e.key}`);
+        ev.dataTransfer.effectAllowed = "move";
+      }}
+      onClick={(ev) => {
+        ev.stopPropagation();
+        if (editable) onEdit(e.key);
+      }}
+      title={`${e.place_name || "Other place"}${e.purpose ? ` · ${e.purpose}` : ""}${e.time_from ? ` · ${hhmm(e.time_from)}${e.time_to ? `–${hhmm(e.time_to)}` : ""}` : ""}${done ? " · Visited" : ""}`}
+      className={`group flex h-[26px] items-center gap-1 rounded px-1.5 text-[11.5px] font-semibold leading-none shadow-sm ${KIND_STYLE[kind].chip} ${editable ? "cursor-pointer" : ""} ${done ? "ring-2 ring-emerald-400" : ""}`}
+    >
+      {done && <CheckCircle2 className="size-3 shrink-0" />}
+      <span className="min-w-0 flex-1 truncate" dir="auto">
+        {e.place_name || "Other place"}
+      </span>
+      {c && <span className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-black ${CLASS_BADGE[c.class] || CLASS_BADGE.B}`}>{c.class}</span>}
+      {editable && (
+        <button
+          type="button"
+          aria-label="Remove"
+          className="hidden shrink-0 rounded hover:bg-black/20 group-hover:block"
+          onClick={(ev) => {
+            ev.stopPropagation();
+            onRemove(e.key);
+          }}
+        >
+          <X className="size-3" />
+        </button>
+      )}
+    </div>
+  );
+});
+
+const NO_ENTRIES: CalEntry[] = [];
+
+interface CellProps {
+  day: string;
+  /** null = the "Any time" row */
+  slot: string | null;
+  list: CalEntry[];
+  isToday: boolean;
+  /** a drag is over this cell */
+  isOver: boolean;
+  editable: boolean;
+  /** a customer is picked in the panel (tap a time to place it) */
+  picking: boolean;
+  custById: Map<string, Customer>;
+  visited: Set<string>;
+  onDragOverCell: (k: string | null) => void;
+  onDropCell: (what: string, day: string, slot: string | null) => void;
+  onCellClick: (day: string, slot: string | null) => void;
+  onEdit: (key: string) => void;
+  onRemove: (key: string) => void;
+}
+
+/** Entries of a cell are rebuilt as new arrays whenever any entry changes; same items = same cell. */
+const sameCell = (a: CellProps, b: CellProps) => {
+  for (const k of Object.keys(a) as (keyof CellProps)[]) {
+    if (k === "list") continue;
+    if (!Object.is(a[k], b[k])) return false;
+  }
+  return a.list.length === b.list.length && a.list.every((e, i) => e === b.list[i]);
+};
+
+/** One day × time cell. Memoized so a drag moving between cells only re-renders the two cells it touches. */
+const Cell = React.memo(function Cell({
+  day,
+  slot,
+  list,
+  isToday,
+  isOver,
+  editable,
+  picking,
+  custById,
+  visited,
+  onDragOverCell,
+  onDropCell,
+  onCellClick,
+  onEdit,
+  onRemove,
+}: CellProps) {
+  const k = `${day}|${slot ?? ""}`;
+  const handlers = editable
+    ? {
+        onDragOver: (e: React.DragEvent) => {
+          e.preventDefault();
+          onDragOverCell(k);
+        },
+        onDragLeave: () => onDragOverCell(null),
+        onDrop: (e: React.DragEvent) => {
+          e.preventDefault();
+          onDragOverCell(null);
+          const what = e.dataTransfer.getData("text/plain");
+          if (what) onDropCell(what, day, slot);
+        },
+        onClick: () => onCellClick(day, slot),
+      }
+    : {};
+  const className =
+    slot === null
+      ? `min-h-[34px] space-y-0.5 border-b border-l bg-muted/30 p-0.5 ${isOver ? "bg-primary/15" : ""} ${editable && picking ? "cursor-copy hover:bg-primary/5" : ""}`
+      : `min-h-[30px] space-y-0.5 border-l p-0.5 ${slot.endsWith(":00") ? "border-t" : "border-t border-t-muted/50"} ${isToday ? "bg-amber-50/50" : ""} ${isOver ? "!bg-primary/15" : ""} ${editable && picking ? "cursor-copy hover:bg-primary/5" : ""}`;
+  return (
+    <div {...handlers} className={className}>
+      {list.map((e) => (
+        <Chip
+          key={e.key}
+          e={e}
+          customer={e.customer_id ? custById.get(e.customer_id) : undefined}
+          done={!!e.id && visited.has(e.id)}
+          editable={editable}
+          onEdit={onEdit}
+          onRemove={onRemove}
+        />
+      ))}
+    </div>
+  );
+}, sameCell);
+
+/** A callback with a stable identity that always runs the latest render's function (for memoized children). */
+function useStableCallback<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
+  const ref = useRef(fn);
+  useLayoutEffect(() => {
+    ref.current = fn;
+  });
+  return useCallback((...args: A) => ref.current(...args), []);
+}
+
 // ---------------------------------------------------------------- the calendar
 
 export function PlanCalendar({
@@ -348,73 +536,29 @@ export function PlanCalendar({
     onChange([...entries, { key, other: false, day, brick: c.brick, customer_id: c.id, place_name: c.name, purpose, time_from, time_to, note: null }]);
   };
 
-  const onCellClick = (day: string, slot: string | null) => {
+  // stable handlers for the memoized cells and chips (they always see the latest entries / selection)
+  const onDropCell = useStableCallback(place);
+  const onCellClick = useStableCallback((day: string, slot: string | null) => {
     if (!editable || !selected) return;
     place(`new:${selected}`, day, slot);
-  };
-
-  const dropProps = (day: string, slot: string | null) =>
-    editable
-      ? {
-          onDragOver: (e: React.DragEvent) => {
-            e.preventDefault();
-            setDragOver(`${day}|${slot ?? ""}`);
-          },
-          onDragLeave: () => setDragOver(null),
-          onDrop: (e: React.DragEvent) => {
-            e.preventDefault();
-            setDragOver(null);
-            const what = e.dataTransfer.getData("text/plain");
-            if (what) place(what, day, slot);
-          },
-          onClick: () => onCellClick(day, slot),
-        }
-      : {};
-
-  const Chip = ({ e }: { e: CalEntry }) => {
-    const c = e.customer_id ? custById.get(e.customer_id) : undefined;
-    const kind = e.customer_id ? kindOf(c?.customer_type) : "other";
-    const done = !!e.id && visited.has(e.id);
-    return (
-      <div
-        draggable={editable}
-        onDragStart={(ev) => {
-          ev.stopPropagation();
-          ev.dataTransfer.setData("text/plain", `move:${e.key}`);
-          ev.dataTransfer.effectAllowed = "move";
-        }}
-        onClick={(ev) => {
-          ev.stopPropagation();
-          if (editable) setEditingKey(e.key);
-        }}
-        title={`${e.place_name || "Other place"}${e.purpose ? ` · ${e.purpose}` : ""}${e.time_from ? ` · ${hhmm(e.time_from)}${e.time_to ? `–${hhmm(e.time_to)}` : ""}` : ""}${done ? " · Visited" : ""}`}
-        className={`group flex h-[26px] items-center gap-1 rounded px-1.5 text-[11.5px] font-semibold leading-none shadow-sm ${KIND_STYLE[kind].chip} ${editable ? "cursor-pointer" : ""} ${done ? "ring-2 ring-emerald-400" : ""}`}
-      >
-        {done && <CheckCircle2 className="size-3 shrink-0" />}
-        <span className="min-w-0 flex-1 truncate" dir="auto">
-          {e.place_name || "Other place"}
-        </span>
-        {c && <span className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-black ${CLASS_BADGE[c.class] || CLASS_BADGE.B}`}>{c.class}</span>}
-        {editable && (
-          <button
-            type="button"
-            aria-label="Remove"
-            className="hidden shrink-0 rounded hover:bg-black/20 group-hover:block"
-            onClick={(ev) => {
-              ev.stopPropagation();
-              onChange?.(entries.filter((x) => x.key !== e.key));
-            }}
-          >
-            <X className="size-3" />
-          </button>
-        )}
-      </div>
-    );
-  };
+  });
+  const removeEntry = useStableCallback((key: string) => onChange?.(entries.filter((x) => x.key !== key)));
 
   const editingEntry = editingKey ? entries.find((e) => e.key === editingKey) : undefined;
   const selectedName = selected === "__other" ? "Other place" : selected ? custById.get(selected)?.name : null;
   const colTemplate = `56px repeat(${shownDays.length}, minmax(${mode === "week" ? 96 : 220}px, 1fr))`;
+  const picking = !!selected;
+  const cellProps = {
+    editable,
+    picking,
+    custById,
+    visited,
+    onDragOverCell: setDragOver,
+    onDropCell,
+    onCellClick,
+    onEdit: setEditingKey,
+    onRemove: removeEntry,
+  };
 
   const calendar = (
     <div className="min-w-0 space-y-2">
@@ -491,18 +635,7 @@ export function PlanCalendar({
           <div className="border-b bg-muted/30 px-1 py-1 text-right text-[10px] font-semibold text-muted-foreground">Any time</div>
           {shownDays.map((d) => {
             const k = `${d}|`;
-            const list = cells.get(k) || [];
-            return (
-              <div
-                key={k}
-                {...dropProps(d, null)}
-                className={`min-h-[34px] space-y-0.5 border-b border-l bg-muted/30 p-0.5 ${dragOver === k ? "bg-primary/15" : ""} ${editable && selected ? "cursor-copy hover:bg-primary/5" : ""}`}
-              >
-                {list.map((e) => (
-                  <Chip key={e.key} e={e} />
-                ))}
-              </div>
-            );
+            return <Cell key={k} day={d} slot={null} list={cells.get(k) || NO_ENTRIES} isToday={d === today} isOver={dragOver === k} {...cellProps} />;
           })}
           {/* time rows */}
           {SLOTS.map((slot) => (
@@ -512,18 +645,7 @@ export function PlanCalendar({
               </div>
               {shownDays.map((d) => {
                 const k = `${d}|${slot}`;
-                const list = cells.get(k) || [];
-                return (
-                  <div
-                    key={k}
-                    {...dropProps(d, slot)}
-                    className={`min-h-[30px] space-y-0.5 border-l p-0.5 ${slot.endsWith(":00") ? "border-t" : "border-t border-t-muted/50"} ${d === today ? "bg-amber-50/50" : ""} ${dragOver === k ? "!bg-primary/15" : ""} ${editable && selected ? "cursor-copy hover:bg-primary/5" : ""}`}
-                  >
-                    {list.map((e) => (
-                      <Chip key={e.key} e={e} />
-                    ))}
-                  </div>
-                );
+                return <Cell key={k} day={d} slot={slot} list={cells.get(k) || NO_ENTRIES} isToday={d === today} isOver={dragOver === k} {...cellProps} />;
               })}
             </React.Fragment>
           ))}
