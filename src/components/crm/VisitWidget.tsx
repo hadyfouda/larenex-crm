@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { FAR_FROM_CUSTOMER_M, OPEN_VISIT_EVENT } from "@/lib/visit-helpers";
 import { MapPin, LogIn, LogOut, Loader2, Stethoscope, Save, Check, X, Info, Search } from "lucide-react";
 
 interface VisitWidgetProps {
@@ -34,13 +35,6 @@ interface VisitWidgetProps {
 
 const OTHER = "__other__";
 
-/** window event: open the visit form for a customer, detail = { customerId, entry? } */
-export const OPEN_VISIT_EVENT = "larenex:open-visit";
-export function openVisitFor(customerId: string | null, entry?: PlanEntry) {
-  window.dispatchEvent(new CustomEvent(OPEN_VISIT_EVENT, { detail: { customerId, entry } }));
-}
-/** A check-in further than this from the customer's saved location is flagged. */
-export const FAR_FROM_CUSTOMER_M = 300;
 
 const field = "w-full h-10 rounded-md border bg-background px-2 text-xs";
 

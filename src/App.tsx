@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { Toaster, toast } from "sonner";
 import {
   ArrowLeftRight,
@@ -30,20 +30,23 @@ import { customerService, setupService } from "@/lib/crm.service";
 import type { Brick, Customer, Line, Product, StaffLite } from "@/lib/crm.types";
 import { CorporateLoginScreen, ForcePasswordChangeScreen } from "@/components/auth/CorporateLoginScreen";
 import { AppSidebar, type SidebarItem } from "@/components/crm/AppSidebar";
-import { OverviewTab } from "@/components/crm/OverviewTab";
-import { CustomersTab } from "@/components/crm/CustomersTab";
-import { WeeklyPlanTab } from "@/components/crm/WeeklyPlanTab";
-import { VisitsTab } from "@/components/crm/VisitsTab";
-import { AttendanceTab } from "@/components/crm/AttendanceTab";
-import { SamplesTab } from "@/components/crm/SamplesTab";
-import { ActivitiesTab } from "@/components/crm/ActivitiesTab";
-import { AdminUsersTab } from "@/components/crm/AdminUsersTab";
-import { SetupTab } from "@/components/crm/SetupTab";
-import { CompaniesTab } from "@/components/crm/CompaniesTab";
-import { KpiTab } from "@/components/crm/KpiTab";
-import { SalesTab } from "@/components/crm/SalesTab";
 import { VisitWidget } from "@/components/crm/VisitWidget";
-import { DailyReportTab } from "@/components/crm/DailyReportTab";
+import { Skeleton } from "@/components/ui/skeleton";
+
+// Tabs load on first open, so the first paint only ships the shell and the active tab.
+const OverviewTab = lazy(() => import("@/components/crm/OverviewTab").then((m) => ({ default: m.OverviewTab })));
+const CustomersTab = lazy(() => import("@/components/crm/CustomersTab").then((m) => ({ default: m.CustomersTab })));
+const WeeklyPlanTab = lazy(() => import("@/components/crm/WeeklyPlanTab").then((m) => ({ default: m.WeeklyPlanTab })));
+const VisitsTab = lazy(() => import("@/components/crm/VisitsTab").then((m) => ({ default: m.VisitsTab })));
+const AttendanceTab = lazy(() => import("@/components/crm/AttendanceTab").then((m) => ({ default: m.AttendanceTab })));
+const SamplesTab = lazy(() => import("@/components/crm/SamplesTab").then((m) => ({ default: m.SamplesTab })));
+const ActivitiesTab = lazy(() => import("@/components/crm/ActivitiesTab").then((m) => ({ default: m.ActivitiesTab })));
+const AdminUsersTab = lazy(() => import("@/components/crm/AdminUsersTab").then((m) => ({ default: m.AdminUsersTab })));
+const SetupTab = lazy(() => import("@/components/crm/SetupTab").then((m) => ({ default: m.SetupTab })));
+const CompaniesTab = lazy(() => import("@/components/crm/CompaniesTab").then((m) => ({ default: m.CompaniesTab })));
+const KpiTab = lazy(() => import("@/components/crm/KpiTab").then((m) => ({ default: m.KpiTab })));
+const SalesTab = lazy(() => import("@/components/crm/SalesTab").then((m) => ({ default: m.SalesTab })));
+const DailyReportTab = lazy(() => import("@/components/crm/DailyReportTab").then((m) => ({ default: m.DailyReportTab })));
 
 type TabId = "overview" | "customers" | "plan" | "daily" | "visits" | "attendance" | "activities" | "samples" | "kpis" | "sales" | "users" | "setup" | "companies";
 
@@ -425,6 +428,7 @@ function Workspace({ user }: { user: StaffUser }) {
           </div>
 
           {!activeTab && <div className="py-16 text-center text-sm text-muted-foreground">Your role has no screens yet. Contact your Admin.</div>}
+          <Suspense fallback={<TabFallback />}>
           {activeTab === "overview" && <OverviewTab key={visitTick} customers={customers} products={products} staff={staff} showSales={canDo("view_sales")} salesScope={role === "Medical Rep" ? "All your lines" : "Your team"} />}
           {activeTab === "customers" && (
             <CustomersTab customers={customers} products={products} bricks={workBricks} canEdit={can(role, "edit_customers")} canResetLocation={role === "Admin"} onGoSetup={() => selectTab("setup")} onChanged={() => void load()} />
@@ -464,6 +468,7 @@ function Workspace({ user }: { user: StaffUser }) {
           {activeTab === "users" && <AdminUsersTab currentUserId={user.id} bricks={bricks} lines={lines} />}
           {activeTab === "companies" && <CompaniesTab currentCompanyId={user.homeCompanyId} supportCompanyId={user.support?.companyId} onOpen={openCompany} onLogoChanged={() => void load()} />}
           {activeTab === "setup" && <SetupTab companyId={user.companyId} bricks={bricks} products={products} lines={lines} companyName={companyName} companyLogo={companyLogo} adminFieldWork={adminFieldWork} minVisitProducts={minVisitProducts} onChanged={() => void load()} />}
+          </Suspense>
         </main>
       </div>
       <Toaster position="bottom-right" richColors />
@@ -503,6 +508,18 @@ function SpaceChooser({ name, companyName, companyLogo, onPick, onSignOut }: { n
         </div>
       </div>
       <Toaster position="bottom-right" richColors />
+    </div>
+  );
+}
+
+/** Shown while a tab's code loads: a few placeholder cards in the app's card style. */
+function TabFallback() {
+  return (
+    <div className="space-y-3" aria-busy="true" aria-label="Loading">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-20 rounded-xl" />)}
+      </div>
+      <Skeleton className="h-56 rounded-xl" />
     </div>
   );
 }

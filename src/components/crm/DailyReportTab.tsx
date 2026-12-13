@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatMinutes, visitMinutes, visitService } from "@/lib/crm.service";
 import { COACHING_LABEL, CUSTOMER_TYPE_LABEL, EXTRA_REASON_LABEL, OUTCOME_LABEL, type Customer, type Product, type StaffLite, type Visit } from "@/lib/crm.types";
-import { openVisitFor } from "./VisitWidget";
+import { openVisitFor } from "@/lib/visit-helpers";
 import { cairoDay, segmentOf, type Segment } from "@/lib/kpi";
 import { TRANSFER_REASONS, addDays, hhmm, todayCairo, weekStartOf, weeklyPlanService, type PlanEntry } from "@/lib/weekly-plan.service";
 
