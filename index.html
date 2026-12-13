@@ -12,7 +12,15 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   </head>
   <body class="bg-background text-foreground font-sans antialiased selection:bg-primary/20 selection:text-primary">
-    <div id="root"></div>
+    <div id="root">
+      <style>
+        #ls{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#f8fafc;font:600 18px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#013571}
+        #ls i{width:36px;height:36px;border:4px solid #01357126;border-top-color:#9C1675;border-radius:50%;animation:ls .8s linear infinite}
+        @keyframes ls{to{transform:rotate(360deg)}}
+        @media (prefers-reduced-motion:reduce){#ls i{animation:none;border-color:#9C1675 #01357126 #01357126}}
+      </style>
+      <div id="ls" role="status" aria-label="Loading Larenex CRM"><i></i>Larenex CRM</div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
