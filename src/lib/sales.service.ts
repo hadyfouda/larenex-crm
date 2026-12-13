@@ -1,5 +1,6 @@
 // Larenex: rep sales vs. target (imported monthly by the Admin).
-import * as XLSX from "xlsx";
+import type * as XLSX from "xlsx";
+import { loadXlsx } from "./xlsx";
 import { need } from "./supabase";
 import type { Line, Product, StaffLite } from "./crm.types";
 
@@ -190,14 +191,14 @@ const HEADERS: Record<string, string[]> = {
 
 const norm = (v: unknown) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 
-function sheetHasHeader(wb: XLSX.WorkBook): boolean {
+function sheetHasHeader(XLSX: typeof import("xlsx"), wb: XLSX.WorkBook): boolean {
   const ws = wb.Sheets[wb.SheetNames[0]];
   const grid = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: "" });
   return grid.some((r) => r.some((c) => HEADERS.product_name.includes(norm(c))));
 }
 
 /** Some report exporters write tags like "<t >" that the Excel reader skips: tidy the XML and read again. */
-function repairXlsx(buf: Uint8Array): Uint8Array {
+function repairXlsx(XLSX: typeof import("xlsx"), buf: Uint8Array): Uint8Array {
   const CFB = (XLSX as any).CFB;
   const z = CFB.read(buf, { type: "array" });
   for (const f of z.FileIndex) {
@@ -215,9 +216,10 @@ function repairXlsx(buf: Uint8Array): Uint8Array {
 
 /** Read a sales sheet (the "Sales Report" layout, optionally with Rep email / Month columns). */
 export async function parseSalesFile(file: File): Promise<{ rows: Record<string, unknown>[]; hasRepColumn: boolean; hasMonthColumn: boolean }> {
+  const XLSX = await loadXlsx();
   const buf = new Uint8Array(await file.arrayBuffer());
   let wb = XLSX.read(buf, { type: "array", cellDates: true });
-  if (!sheetHasHeader(wb) && buf[0] === 0x50 && buf[1] === 0x4b) wb = XLSX.read(repairXlsx(buf), { type: "array", cellDates: true });
+  if (!sheetHasHeader(XLSX, wb) && buf[0] === 0x50 && buf[1] === 0x4b) wb = XLSX.read(repairXlsx(XLSX, buf), { type: "array", cellDates: true });
   const ws = wb.Sheets[wb.SheetNames[0]];
   const grid = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: true, defval: "" });
   const headerAt = grid.findIndex((r) => r.some((c) => HEADERS.product_name.includes(norm(c))));
@@ -245,11 +247,12 @@ export async function parseSalesFile(file: File): Promise<{ rows: Record<string,
   return { rows, hasRepColumn: "rep_email" in col, hasMonthColumn: "month" in col };
 }
 
-export function downloadSalesTemplate() {
+export async function downloadSalesTemplate() {
   const data = [
     ["Rep email", "Product code", "Product name", "Sales units"],
     ["rep@company.com", "OFP-CD-0284", "Product A 5 Carts", 492.48],
   ];
+  const XLSX = await loadXlsx();
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(data), "Sales");
   XLSX.writeFile(wb, "larenex-sales-template.xlsx");
@@ -266,6 +269,7 @@ const T_HEADERS: Record<string, string[]> = {
 
 /** Read a targets sheet: Rep email, Product code / Product name, Target units. */
 export async function parseTargetsFile(file: File): Promise<Record<string, unknown>[]> {
+  const XLSX = await loadXlsx();
   const wb = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: "array" });
   const grid = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" });
   const headerAt = grid.findIndex((r) => r.some((c) => T_HEADERS.rep_email.includes(norm(c))));
@@ -290,10 +294,11 @@ export async function parseTargetsFile(file: File): Promise<Record<string, unkno
 }
 
 /** A targets sheet to fill in: every rep with the products of their line. */
-export function downloadTargetsTemplate(reps: (StaffLite & { email?: string })[], products: Product[], lines: Line[], label: string, current: Map<string, number>) {
+export async function downloadTargetsTemplate(reps: (StaffLite & { email?: string })[], products: Product[], lines: Line[], label: string, current: Map<string, number>) {
   const data: (string | number)[][] = [["Rep name", "Rep email", "Line", "Product code", "Product name", "Target units"]];
   for (const r of reps)
     for (const p of repProducts(r, products, lines)) data.push([r.display_name, r.email || "", r.line || "", p.code || "", p.name, current.get(`${r.user_id}|${p.id}`) ?? ""]);
+  const XLSX = await loadXlsx();
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(data), "Targets");
   XLSX.writeFile(wb, `larenex-targets-${label}.xlsx`);

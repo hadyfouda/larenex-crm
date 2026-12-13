@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import * as XLSX from "xlsx";
+import { loadXlsx } from "@/lib/xlsx";
 import { toast } from "sonner";
 import { AlertTriangle, Download, MapPin, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -73,7 +73,7 @@ export function AttendanceTab({ customers, staff }: Props) {
   const fieldStaff = staff.filter((s) => s.active && s.role === "Medical Rep");
   const absent = fieldStaff.filter((s) => !days.some((d) => d.userId === s.user_id));
 
-  const exportXlsx = () => {
+  const exportXlsx = async () => {
     const data = days.map((d) => ({
       Date: d.day,
       Staff: d.name,
@@ -85,6 +85,7 @@ export function AttendanceTab({ customers, staff }: Props) {
       "Visits with GPS flags": d.flags,
       "First check-in map": mapsLink(d.first.check_in_lat, d.first.check_in_lng) || "",
     }));
+    const XLSX = await loadXlsx();
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), "Field days");
     XLSX.writeFile(wb, `larenex-field-days-${period}-${new Date().toISOString().slice(0, 10)}.xlsx`);
