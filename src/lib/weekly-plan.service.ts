@@ -4,6 +4,7 @@
  * Writes go through lx_plan_save (rep) and lx_plan_review (the rep's manager).
  */
 import { need, cleanError as clean } from "./supabase";
+import { fetchAll } from "./fetch-all";
 
 export type PlanStatus = "draft" | "submitted" | "approved" | "returned";
 
@@ -100,9 +101,13 @@ export const hhmm = (t: string | null) => (t ? t.slice(0, 5) : "");
 export const weeklyPlanService = {
   /** Plans of one week that the signed-in user may see. */
   async list(weekStart: string, untilWeekStart?: string): Promise<WeeklyPlan[]> {
-    let q = need().from("lx_weekly_plans").select("*, lx_plan_entries(*)");
-    q = untilWeekStart ? q.gte("week_start", weekStart).lte("week_start", untilWeekStart) : q.eq("week_start", weekStart);
-    const { data, error } = await q.order("rep_name");
+    const { data, error } = await fetchAll<any>((f, t) => {
+      const q = need().from("lx_weekly_plans").select("*, lx_plan_entries(*)");
+      return (untilWeekStart ? q.gte("week_start", weekStart).lte("week_start", untilWeekStart) : q.eq("week_start", weekStart))
+        .order("rep_name")
+        .order("id")
+        .range(f, t);
+    });
     if (error) throw new Error(clean(error.message));
     return (data || []).map((p: any) => ({
       id: p.id,

@@ -1,6 +1,7 @@
 // Larenex: rep sales vs. target (imported monthly by the Admin).
 import * as XLSX from "xlsx";
 import { need } from "./supabase";
+import { fetchAll } from "./fetch-all";
 import type { Line, Product, StaffLite } from "./crm.types";
 
 export interface SalesRow {
@@ -133,13 +134,16 @@ export function quarterOf(month: string): [string, string] {
 export const salesService = {
   /** Active sales rows the signed-in person may see, months from..to (YYYY-MM-01, inclusive). */
   async list(from: string, to: string): Promise<SalesRow[]> {
-    const { data, error } = await need()
-      .from("lx_sales")
-      .select("id, rep_id, month, product_code, product_name, sales_units, sales_value, target_units, target_value, sales_points, target_points, imported_by_name, imported_at")
-      .eq("active", true)
-      .gte("month", from)
-      .lte("month", to)
-      .limit(20000);
+    const { data, error } = await fetchAll((f, t) =>
+      need()
+        .from("lx_sales")
+        .select("id, rep_id, month, product_code, product_name, sales_units, sales_value, target_units, target_value, sales_points, target_points, imported_by_name, imported_at")
+        .eq("active", true)
+        .gte("month", from)
+        .lte("month", to)
+        .order("id")
+        .range(f, t)
+    );
     if (error) throw new Error(error.message);
     return ((data as SalesRow[]) || []).map((r) => ({
       ...r,
@@ -152,7 +156,9 @@ export const salesService = {
     }));
   },
   async targets(year: number): Promise<SalesTarget[]> {
-    const { data, error } = await need().from("lx_sales_targets").select("rep_id, product_id, year, quarter, target_units").eq("year", year).limit(50000);
+    const { data, error } = await fetchAll((f, t) =>
+      need().from("lx_sales_targets").select("rep_id, product_id, year, quarter, target_units").eq("year", year).order("id").range(f, t)
+    );
     if (error) throw new Error(error.message);
     return ((data as SalesTarget[]) || []).map((t) => ({ ...t, target_units: Number(t.target_units) }));
   },
