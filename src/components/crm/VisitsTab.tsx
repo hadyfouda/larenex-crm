@@ -5,7 +5,7 @@ import { AlertTriangle, CalendarClock, Download, MapPin, RefreshCw, Users } from
 import { Button } from "@/components/ui/button";
 import { distanceM, formatMinutes, mapsLink, visitMinutes, visitService } from "@/lib/crm.service";
 import { COACHING_LABEL, EXTRA_REASON_LABEL, OUTCOME_LABEL, type Customer, type Product, type StaffLite, type Visit } from "@/lib/crm.types";
-import { FAR_FROM_CUSTOMER_M } from "./VisitWidget";
+import { FAR_FROM_CUSTOMER_M } from "@/lib/visit-helpers";
 import { Stat } from "./CustomersTab";
 import { cairoDay } from "@/lib/kpi";
 import { hhmm, todayCairo, weekStartOf, weeklyPlanService, type PlanEntry } from "@/lib/weekly-plan.service";

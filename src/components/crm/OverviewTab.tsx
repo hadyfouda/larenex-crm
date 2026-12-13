@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { visitService } from "@/lib/crm.service";
@@ -12,6 +11,8 @@ import { AchievementDonut } from "./AchievementDonut";
 import { buildSalesLines, quarterOf, salesService, totals, type SalesRow, type SalesTarget } from "@/lib/sales.service";
 import { todayCairo } from "@/lib/weekly-plan.service";
 import { workingDaysBetween } from "@/lib/kpi";
+
+const OverviewChart = lazy(() => import("./OverviewChart").then((m) => ({ default: m.OverviewChart })));
 
 interface Props {
   customers: Customer[];
@@ -169,15 +170,9 @@ export function OverviewTab({ customers, products, staff, showSales, salesScope 
         <div className="rounded-xl border bg-card p-4 lg:col-span-2">
           <div className="mb-2 text-sm font-bold">Visits per day</div>
           <div className="h-56">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={k.series} margin={{ top: 4, right: 8, bottom: 0, left: -20 }}>
-                <CartesianGrid vertical={false} stroke="var(--border)" />
-                <XAxis dataKey="day" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
-                <Tooltip cursor={{ fill: "var(--muted)" }} contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-                <Bar dataKey="visits" fill="var(--chart-1)" radius={[3, 3, 0, 0]} isAnimationActive={false} />
-              </BarChart>
-            </ResponsiveContainer>
+            <Suspense fallback={<div className="size-full animate-pulse rounded-md bg-primary/10" />}>
+              <OverviewChart series={k.series} />
+            </Suspense>
           </div>
         </div>
         <div className="rounded-xl border bg-card p-4">
