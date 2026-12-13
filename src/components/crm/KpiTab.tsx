@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import * as XLSX from "xlsx";
+import { loadXlsx } from "@/lib/xlsx";
 import { ChevronLeft, ChevronRight, Download, MessageSquareText, RefreshCw, Settings2, Target } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -128,7 +128,7 @@ export function KpiTab({ userId, role, customers, staff }: Props) {
   const noTargets = targets.length === 0;
   const selected = rows.find((r) => r.rep.user_id === open) || null;
 
-  const exportExcel = () => {
+  const exportExcel = async () => {
     // same columns as the MR Scorecard, plus the score and the review
     const data = rows.map((r) => ({
       ...scorecardRow(r.rep.display_name, r.rep.line || "", r.k, r.t),
@@ -136,6 +136,7 @@ export function KpiTab({ userId, role, customers, staff }: Props) {
       ReviewedBy: r.review?.reviewed_by_name || "",
       ReviewComment: r.review?.comment || "",
     }));
+    const XLSX = await loadXlsx();
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), "KPIs");
     XLSX.writeFile(wb, `larenex-kpis-${month.slice(0, 7)}.xlsx`);

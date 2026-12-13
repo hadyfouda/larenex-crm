@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Briefcase, Building2, ClipboardCheck, Layers, LifeBuoy, MapPinned, Pencil, Pill, Plus, Trash2, Upload } from "lucide-react";
-import * as XLSX from "xlsx";
+import { loadXlsx } from "@/lib/xlsx";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -84,6 +84,7 @@ export function SetupTab({ companyId, bricks, products, lines, companyName, comp
   /** Excel / CSV with columns Brick, Region, Sector. */
   const importBricks = async (file: File) => {
     try {
+      const XLSX = await loadXlsx();
       const wb = XLSX.read(await file.arrayBuffer());
       const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[wb.SheetNames[0]]);
       const pick = (r: Record<string, unknown>, ...keys: string[]) => {
