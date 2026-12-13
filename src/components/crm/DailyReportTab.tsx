@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeftRight, Building2, CheckCircle2, Clock, Pill, RefreshCw, Search, Stethoscope, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ interface Props {
   canTransfer: boolean;
   /** the signed-in person makes GPS visits (the Start visit button is shown) */
   canVisit: boolean;
+  /** bumps when a visit starts or ends: only the day's visits are fetched again */
   refreshKey?: number;
 }
 
@@ -76,7 +77,25 @@ export function DailyReportTab({ userId, role, customers, products, staff, canTr
   }, [day, who]);
   useEffect(() => {
     void load();
-  }, [load, refreshKey]);
+  }, [load]);
+
+  // a visit started or ended: refetch the day's visits only (the planned entries do not change)
+  const seenRefresh = useRef(refreshKey);
+  useEffect(() => {
+    if (seenRefresh.current === refreshKey) return;
+    seenRefresh.current = refreshKey;
+    let off = false;
+    const from = new Date(`${day}T00:00:00`);
+    visitService
+      .list(from, new Date(from.getTime() + 86_400_000))
+      .then((vs) => !off && setVisits(vs.filter((v) => v.user_id === who)))
+      .catch(() => {
+        /* keep the last numbers; the Refresh button reports errors */
+      });
+    return () => {
+      off = true;
+    };
+  }, [refreshKey, day, who]);
 
   const segOf = (e: Entry): Segment | null => {
     const c = e.customer_id ? custById.get(e.customer_id) : undefined;

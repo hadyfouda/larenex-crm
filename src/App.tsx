@@ -303,15 +303,18 @@ function Workspace({ user }: { user: StaffUser }) {
   };
 
   // bricks the person may add customers / plan in: a rep's own; a manager's team; Admin: all
-  const workBricks = role === "Admin" ? bricks.map((b) => b.name) : user.assignedBricks;
-  const navItems: SidebarItem[] = tabs.map((t) => ({
-    id: t.id,
-    label: t.label(user),
-    hint: t.hint(user),
-    icon: t.icon,
-    group: t.group,
-    count: t.id === "customers" ? customers.filter((c) => c.active).length : undefined,
-  }));
+  const workBricks = useMemo(() => (role === "Admin" ? bricks.map((b) => b.name) : user.assignedBricks), [role, bricks, user.assignedBricks]);
+  const navItems: SidebarItem[] = useMemo(() => {
+    const activeCustomers = customers.filter((c) => c.active).length;
+    return tabs.map((t) => ({
+      id: t.id,
+      label: t.label(user),
+      hint: t.hint(user),
+      icon: t.icon,
+      group: t.group,
+      count: t.id === "customers" ? activeCustomers : undefined,
+    }));
+  }, [tabs, user, customers]);
   const active = navItems.find((i) => i.id === activeTab);
   const initials = user.displayName
     .split(" ")
@@ -425,14 +428,14 @@ function Workspace({ user }: { user: StaffUser }) {
           </div>
 
           {!activeTab && <div className="py-16 text-center text-sm text-muted-foreground">Your role has no screens yet. Contact your Admin.</div>}
-          {activeTab === "overview" && <OverviewTab key={visitTick} customers={customers} products={products} staff={staff} showSales={canDo("view_sales")} salesScope={role === "Medical Rep" ? "All your lines" : "Your team"} />}
+          {activeTab === "overview" && <OverviewTab refreshKey={visitTick} customers={customers} products={products} staff={staff} showSales={canDo("view_sales")} salesScope={role === "Medical Rep" ? "All your lines" : "Your team"} />}
           {activeTab === "customers" && (
             <CustomersTab customers={customers} products={products} bricks={workBricks} canEdit={can(role, "edit_customers")} canResetLocation={role === "Admin"} onGoSetup={() => selectTab("setup")} onChanged={() => void load()} />
           )}
-          {activeTab === "plan" && <WeeklyPlanTab key={`${visitTick}-${adminFieldWork}`} role={role} userId={user.id} customers={customers} bricks={workBricks} canWrite={canDo("write_weekly_plan")} />}
+          {activeTab === "plan" && <WeeklyPlanTab key={String(adminFieldWork)} role={role} userId={user.id} customers={customers} bricks={workBricks} canWrite={canDo("write_weekly_plan")} refreshKey={visitTick} />}
           {activeTab === "daily" && (
             <DailyReportTab
-              key={`${visitTick}-${adminFieldWork}`}
+              key={String(adminFieldWork)}
               userId={user.id}
               role={role}
               customers={customers}
