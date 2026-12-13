@@ -87,7 +87,8 @@ export function SalesTab({ userId, role, staff, products, lines, canImport }: Pr
   const [qFrom, qTo] = quarterOf(month);
   const range: [string, string] = period === "month" ? [month, month] : period === "quarter" ? [qFrom, qTo] : [`${year}-01-01`, month];
   const inRange = (r: SalesLine, [a, b]: [string, string]) => r.month >= a && r.month <= b;
-  const periodRows = scoped.filter((r) => inRange(r, range));
+  const [rangeFrom, rangeTo] = range;
+  const periodRows = useMemo(() => scoped.filter((r) => r.month >= rangeFrom && r.month <= rangeTo), [scoped, rangeFrom, rangeTo]);
   const t = totals(periodRows);
   const qTotals = totals(scoped.filter((r) => inRange(r, [qFrom, qTo])));
   const ytdTotals = totals(scoped.filter((r) => inRange(r, [`${year}-01-01`, `${year}-12-01`])));

@@ -34,9 +34,25 @@ const monthEnd = (m: string) => {
 };
 const field = "h-9 rounded-md border bg-background px-2 text-xs";
 
+type VisitIndex = { byEntry: Map<string, Visit>; byKey: Map<string, Visit> };
+
+/** First visit per plan entry and per rep + customer + Cairo day (the first match, like Array.find). */
+function indexVisits(visits: Visit[]): VisitIndex {
+  const byEntry = new Map<string, Visit>();
+  const byKey = new Map<string, Visit>();
+  for (const v of visits) {
+    if (v.plan_entry_id && !byEntry.has(v.plan_entry_id)) byEntry.set(v.plan_entry_id, v);
+    if (v.customer_id) {
+      const k = `${v.user_id}|${v.customer_id}|${cairoDay(v.check_in_at)}`;
+      if (!byKey.has(k)) byKey.set(k, v);
+    }
+  }
+  return { byEntry, byKey };
+}
+
 /** Is this planned visit done? Linked to a visit, or the rep visited that customer that day. */
-function doneVisit(e: Entry, visits: Visit[]): Visit | undefined {
-  return visits.find((v) => v.plan_entry_id === e.id) || visits.find((v) => v.user_id === e.rep_id && v.customer_id && v.customer_id === e.customer_id && cairoDay(v.check_in_at) === e.day);
+function doneVisit(e: Entry, ix: VisitIndex): Visit | undefined {
+  return ix.byEntry.get(e.id) || (e.customer_id ? ix.byKey.get(`${e.rep_id}|${e.customer_id}|${e.day}`) : undefined);
 }
 
 /** MR Daily Report: the day's planned interactions, what is done and what remains; move visits to other days. */
@@ -78,15 +94,20 @@ export function DailyReportTab({ userId, role, customers, products, staff, canTr
     void load();
   }, [load, refreshKey]);
 
-  const segOf = (e: Entry): Segment | null => {
-    const c = e.customer_id ? custById.get(e.customer_id) : undefined;
-    return c ? segmentOf(c.customer_type) : null;
-  };
-  const rows = entries
-    .map((e) => ({ e, v: doneVisit(e, visits), seg: segOf(e), c: e.customer_id ? custById.get(e.customer_id) : undefined }))
-    .sort((a, b) => (a.e.time_from || "99").localeCompare(b.e.time_from || "99") || a.e.place_name.localeCompare(b.e.place_name));
+  const rows = useMemo(() => {
+    const ix = indexVisits(visits);
+    return entries
+      .map((e) => {
+        const c = e.customer_id ? custById.get(e.customer_id) : undefined;
+        return { e, v: doneVisit(e, ix), seg: c ? segmentOf(c.customer_type) : null, c };
+      })
+      .sort((a, b) => (a.e.time_from || "99").localeCompare(b.e.time_from || "99") || a.e.place_name.localeCompare(b.e.place_name));
+  }, [entries, visits, custById]);
   const completed = rows.filter((r) => r.v).length;
-  const extra = visits.filter((v) => !rows.some((r) => r.v?.id === v.id)).length;
+  const extra = useMemo(() => {
+    const done = new Set(rows.map((r) => r.v?.id));
+    return visits.filter((v) => !done.has(v.id)).length;
+  }, [rows, visits]);
   const shown = rows.filter((r) => (tab === "all" || r.seg === tab) && (!q.trim() || r.e.place_name.toLowerCase().includes(q.trim().toLowerCase())));
   const count = (t: Tab) => rows.filter((r) => t === "all" || r.seg === t).length;
   const canMove = canTransfer && who === userId;
@@ -312,7 +333,7 @@ function TransferDialog({
       const mine = plans
         .filter((p) => p.rep_id === userId && p.status !== "draft" && p.status !== "returned")
         .flatMap((p) => p.entries.filter((e) => e.id && e.day >= a && e.day <= b).map((e) => ({ ...e, id: e.id!, rep_id: p.rep_id, rep_name: p.rep_name })));
-      const myVisits = vs.filter((v) => v.user_id === userId);
+      const myVisits = indexVisits(vs.filter((v) => v.user_id === userId));
       setEntries(mine.filter((e) => !doneVisit(e, myVisits)).sort((x, y) => x.day.localeCompare(y.day) || (x.time_from || "").localeCompare(y.time_from || "")));
     } catch (e: any) {
       toast.error(e?.message || "Could not load the plan");

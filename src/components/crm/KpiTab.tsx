@@ -9,9 +9,11 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { visitService } from "@/lib/crm.service";
 import { weeklyPlanService, weekStartOf, addDays, todayCairo, type WeeklyPlan } from "@/lib/weekly-plan.service";
 import type { Customer, StaffLite, Visit } from "@/lib/crm.types";
+import { cairoDay } from "@/lib/dates";
 import {
   KPI_DEFS,
   achievement,
+  buildKpiIndex,
   computeRepKpis,
   effectiveTargets,
   fmtKpi,
@@ -93,7 +95,7 @@ export function KpiTab({ userId, role, customers, staff }: Props) {
         kpiService.reviews(month),
       ]);
       const inMonth = (iso: string) => {
-        const d = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date(iso));
+        const d = cairoDay(iso);
         return d >= month && d <= end;
       };
       setVisits(v.filter((x) => inMonth(x.check_in_at)));
@@ -113,11 +115,13 @@ export function KpiTab({ userId, role, customers, staff }: Props) {
   const rows: RepRow[] = useMemo(() => {
     const reps = staff.filter((s) => s.active && s.role === "Medical Rep");
     const today = todayCairo();
+    const index = buildKpiIndex(customers, visits);
+    const staffById = new Map(staff.map((s) => [s.user_id, s]));
     return reps
       .map((rep) => {
-        const k = computeRepKpis({ repId: rep.user_id, bricks: rep.bricks || [], customers, visits, plans, monthStart: month, monthEnd: lastDayOf(month), today });
+        const k = computeRepKpis({ repId: rep.user_id, bricks: rep.bricks || [], customers, visits, plans, monthStart: month, monthEnd: lastDayOf(month), today, index });
         const t = effectiveTargets(rep.user_id, targets);
-        return { rep, k, t, score: kpiScore(k, t), review: reviews.find((r) => r.rep_id === rep.user_id), canLead: leadsRep(userId, role, rep.user_id, staff) };
+        return { rep, k, t, score: kpiScore(k, t), review: reviews.find((r) => r.rep_id === rep.user_id), canLead: leadsRep(userId, role, rep.user_id, staffById) };
       })
       .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.rep.display_name.localeCompare(b.rep.display_name));
   }, [staff, customers, visits, plans, targets, reviews, month, userId, role]);

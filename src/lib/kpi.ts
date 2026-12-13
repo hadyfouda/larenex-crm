@@ -3,6 +3,9 @@ import { need } from "./supabase";
 import type { Customer, StaffLite, Visit } from "./crm.types";
 import type { WeeklyPlan } from "./weekly-plan.service";
 import { visitFlags } from "@/components/crm/VisitsTab";
+import { cairoDay } from "./dates";
+
+export { cairoDay };
 
 export type TargetField =
   | "min_doctors"
@@ -127,8 +130,6 @@ export interface RepKpis {
   };
 }
 
-export const cairoDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date(iso));
-
 /** Company default merged with the rep's own targets (a rep value overrides, field by field). */
 export function effectiveTargets(repId: string, rows: TargetRow[]): Targets {
   const def = rows.find((r) => !r.rep_id) || {};
@@ -141,6 +142,22 @@ export function effectiveTargets(repId: string, rows: TargetRow[]): Targets {
   return out;
 }
 
+/** Customers by id and visits by rep, built once and shared by every computeRepKpis call. */
+export interface KpiIndex {
+  customersById: Map<string, Customer>;
+  visitsByUser: Map<string, Visit[]>;
+}
+
+export function buildKpiIndex(customers: Customer[], visits: Visit[]): KpiIndex {
+  const visitsByUser = new Map<string, Visit[]>();
+  for (const v of visits) {
+    const a = visitsByUser.get(v.user_id);
+    if (a) a.push(v);
+    else visitsByUser.set(v.user_id, [v]);
+  }
+  return { customersById: new Map(customers.map((c) => [c.id, c])), visitsByUser };
+}
+
 export function computeRepKpis(args: {
   repId: string;
   bricks: string[];
@@ -150,12 +167,14 @@ export function computeRepKpis(args: {
   monthStart: string; // YYYY-MM-01
   monthEnd: string; // last day of the month
   today: string;
+  /** from buildKpiIndex(customers, visits): pass it when computing many reps */
+  index?: KpiIndex;
 }): RepKpis {
   const { repId, customers, monthStart, monthEnd, today } = args;
   const bricks = new Set(args.bricks);
-  const byId = new Map(customers.map((c) => [c.id, c]));
+  const byId = args.index ? args.index.customersById : new Map(customers.map((c) => [c.id, c]));
   const list = customers.filter((c) => c.active && bricks.has(c.brick));
-  const rv = args.visits.filter((v) => v.user_id === repId);
+  const rv = args.index ? args.index.visitsByUser.get(repId) || [] : args.visits.filter((v) => v.user_id === repId);
   const pct = (a: number, b: number) => (b ? (a / b) * 100 : 0);
 
   const blank = (): SegmentStats => ({ count: 0, workingDays: 0, reported: 0, requested: 0, planned: 0, covered: 0, perDay: 0, coverage: 0, coveragePlan: 0 });
@@ -171,10 +190,12 @@ export function computeRepKpis(args: {
   const days = new Set<string>();
   const coachDays = new Set<string>();
   const per = new Map<string, number>();
+  const byKey = new Set<string>();
   let flagged = 0;
   for (const v of rv) {
     const day = cairoDay(v.check_in_at);
     days.add(day);
+    if (v.customer_id) byKey.add(`${v.customer_id}|${day}`);
     if (v.joint_with) coachDays.add(day);
     const c = v.customer_id ? byId.get(v.customer_id) : undefined;
     if (v.customer_id) per.set(v.customer_id, (per.get(v.customer_id) || 0) + 1);
@@ -193,7 +214,6 @@ export function computeRepKpis(args: {
   // plan vs actual: the rep's planned customer visits in this month up to today
   const lastDay = today < monthEnd ? today : monthEnd;
   const byEntry = new Set(rv.map((v) => v.plan_entry_id).filter(Boolean) as string[]);
-  const byKey = new Set(rv.filter((v) => v.customer_id).map((v) => `${v.customer_id}|${cairoDay(v.check_in_at)}`));
   let planned = 0;
   let planDone = 0;
   for (const p of args.plans) {
@@ -323,11 +343,11 @@ export function kpiScore(k: RepKpis, t: Targets): number | null {
 
 export const fmtKpi = (d: KpiDef, v: number) => `${d.decimals ? v.toFixed(d.decimals) : Math.round(v)}${d.unit}`;
 
-/** true when `leaderId` is above `repId` in the hierarchy (or is the Admin). */
-export function leadsRep(leaderId: string, leaderRole: string, repId: string, staff: StaffLite[]): boolean {
+/** true when `leaderId` is above `repId` in the hierarchy (or is the Admin). Pass staff as a Map by user_id when checking many reps. */
+export function leadsRep(leaderId: string, leaderRole: string, repId: string, staff: StaffLite[] | Map<string, StaffLite>): boolean {
   if (leaderRole === "Admin") return true;
   if (leaderRole !== "District Manager" && leaderRole !== "Line Sales Manager") return false;
-  const byId = new Map(staff.map((s) => [s.user_id, s]));
+  const byId = staff instanceof Map ? staff : new Map(staff.map((s) => [s.user_id, s]));
   let cur = byId.get(repId)?.manager_id;
   for (let i = 0; cur && i < 8; i++) {
     if (cur === leaderId) return true;

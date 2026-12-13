@@ -7,6 +7,7 @@ import { formatMinutes, mapsLink, visitService } from "@/lib/crm.service";
 import type { Customer, StaffLite, Visit } from "@/lib/crm.types";
 import { PeriodPicker, periodRange, visitFlags, type Period } from "./VisitsTab";
 import { Stat } from "./CustomersTab";
+import { cairoDay as dayKey } from "@/lib/dates";
 
 interface Props {
   customers: Customer[];
@@ -25,7 +26,6 @@ interface FieldDay {
   flags: number;
 }
 
-const dayKey = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date(iso));
 const hm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "—");
 
 /** Field days built from the visits: first check-in, last check-out, number of visits, GPS issues. */
