@@ -31,12 +31,17 @@ interface Props {
   canResetLocation?: boolean;
   /** Admin: open Setup (shown when there are no bricks yet) */
   onGoSetup?: () => void;
-  onChanged: () => void;
+  /** called with the saved customer (new or updated) */
+  onChanged: (saved: Customer) => void;
 }
 
 type Draft = Partial<Customer> & { customer_type: CustomerType; name: string; brick: string };
 
 const field = "w-full h-10 rounded-md border bg-background px-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary/40";
+/** The visit fields this screen reads (visits this month, last visit, the customer's last visits). */
+const VISIT_COLUMNS = ["id", "customer_id", "check_in_at", "staff_name", "outcome", "products", "feedback", "next_step"] as const;
+type VisitRow = Pick<Visit, (typeof VISIT_COLUMNS)[number]>;
+
 const monthStart = () => {
   const d = new Date();
   return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -55,7 +60,7 @@ export function CustomersTab({ customers, products, bricks, canEdit, canResetLoc
   const [brick, setBrick] = useState("");
   const [coverage, setCoverage] = useState<"" | "missed" | "covered">("");
   const [showInactive, setShowInactive] = useState(false);
-  const [visits, setVisits] = useState<Visit[]>([]);
+  const [visits, setVisits] = useState<VisitRow[]>([]);
   const [loadingVisits, setLoadingVisits] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -65,7 +70,7 @@ export function CustomersTab({ customers, products, bricks, canEdit, canResetLoc
     setLoadingVisits(true);
     try {
       const from = new Date(Date.now() - 120 * 86_400_000);
-      setVisits(await visitService.list(from, new Date(Date.now() + 86_400_000)));
+      setVisits(await visitService.list(from, new Date(Date.now() + 86_400_000), { columns: VISIT_COLUMNS }));
     } catch (e: any) {
       toast.error(e?.message || "Could not load visits");
     } finally {
@@ -119,10 +124,10 @@ export function CustomersTab({ customers, products, bricks, canEdit, canResetLoc
     if (!draft.brick) return toast.error("Choose a brick");
     setSaving(true);
     try {
-      await customerService.save({ ...draft, name: draft.name.trim() });
+      const saved = await customerService.save({ ...draft, name: draft.name.trim() });
       toast.success(draft.id ? "Customer updated" : "Customer added");
       setDraft(null);
-      onChanged();
+      onChanged(saved);
     } catch (e: any) {
       toast.error(e?.message || "Could not save");
     } finally {

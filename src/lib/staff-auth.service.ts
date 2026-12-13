@@ -88,16 +88,24 @@ class StaffAuthService {
 
   private async loadProfile(authUser: User): Promise<StaffUser | null> {
     if (!supabase) return null;
-    // own row through an rpc: in support mode lx_staff only shows the supported company's staff
-    const { data: rows, error } = await supabase.rpc("lx_me");
+    // the four reads are independent (read-only, keyed on the signed-in user), so they run together;
+    // each result is used exactly as before, and a result that does not apply is ignored
+    const [me, pa, sc, sb] = await Promise.all([
+      // own row through an rpc: in support mode lx_staff only shows the supported company's staff
+      supabase.rpc("lx_me"),
+      supabase.rpc("lx_is_platform_admin"),
+      supabase.rpc("lx_support_current"),
+      supabase.rpc("lx_scope_bricks"),
+    ]);
+    const { data: rows, error } = me;
     const data = (Array.isArray(rows) ? rows[0] : rows) as
       | { display_name: string; role: string; line: string | null; district: string | null; bricks: string[]; active: boolean; manager_id: string | null; company_id: string }
       | undefined;
     if (error || !data || !data.active || !isStaffRole(data.role)) return null;
-    const { data: platform } = await supabase.rpc("lx_is_platform_admin");
+    const { data: platform } = pa;
     let support: StaffUser["support"];
     if (platform === true) {
-      const { data: s } = await supabase.rpc("lx_support_current");
+      const { data: s } = sc;
       const row = Array.isArray(s) ? s[0] : null;
       if (row?.company_id) support = { companyId: row.company_id, companyName: row.company_name, startedAt: row.started_at };
     }
@@ -105,7 +113,7 @@ class StaffAuthService {
     let bricks: string[] = Array.isArray(data.bricks) ? data.bricks : [];
     if (role !== "Medical Rep") {
       // a manager works in the bricks of their whole team
-      const { data: b } = await supabase.rpc("lx_scope_bricks");
+      const { data: b } = sb;
       bricks = Array.isArray(b) ? (b as string[]) : bricks;
     }
     return {

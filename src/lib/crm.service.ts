@@ -255,25 +255,31 @@ export const visitService = {
     return data as Visit;
   },
 
-  /** Visits that started in [from, to). */
-  async list(from: Date, to: Date): Promise<Visit[]> {
-    const { data, error } = await need()
+  /**
+   * Visits that started in [from, to). opts.userId: only that person's visits;
+   * opts.columns: fetch only these columns (the rows then carry only those fields).
+   */
+  async list<K extends keyof Visit = keyof Visit>(from: Date, to: Date, opts: { userId?: string; columns?: readonly K[] } = {}): Promise<Pick<Visit, K>[]> {
+    let q = need()
       .from("lx_visits")
-      .select("*")
+      .select(opts.columns?.length ? opts.columns.join(", ") : "*")
       .gte("check_in_at", from.toISOString())
-      .lt("check_in_at", to.toISOString())
-      .order("check_in_at", { ascending: false })
-      .limit(10000);
+      .lt("check_in_at", to.toISOString());
+    if (opts.userId) q = q.eq("user_id", opts.userId);
+    const { data, error } = await q.order("check_in_at", { ascending: false }).limit(10000);
     fail(error);
-    return (data as Visit[]) || [];
+    return (data as unknown as Pick<Visit, K>[]) || [];
   },
 };
 
 // ---------------------------------------------------------------- samples
 
 export const sampleService = {
-  async moves(): Promise<SampleMove[]> {
-    const { data, error } = await need().from("lx_sample_ledger").select("*").order("created_at", { ascending: false }).limit(10000);
+  /** Sample ledger rows the signed-in user may see; opts.repId: only that rep's rows. */
+  async moves(opts: { repId?: string } = {}): Promise<SampleMove[]> {
+    let q = need().from("lx_sample_ledger").select("*");
+    if (opts.repId) q = q.eq("rep_id", opts.repId);
+    const { data, error } = await q.order("created_at", { ascending: false }).limit(10000);
     fail(error);
     return (data as SampleMove[]) || [];
   },

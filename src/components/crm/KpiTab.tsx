@@ -88,7 +88,7 @@ export function KpiTab({ userId, role, customers, staff }: Props) {
       const to = new Date(`${addDays(end, 2)}T00:00:00Z`);
       const [v, p, t, r] = await Promise.all([
         visitService.list(from, to),
-        Promise.all(weeks.map((w) => weeklyPlanService.list(w))).then((x) => x.flat()),
+        weeklyPlanService.list(weeks[0], weeks[weeks.length - 1]),
         kpiService.targets(),
         kpiService.reviews(month),
       ]);
