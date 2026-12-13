@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Customer, Visit } from "@/lib/crm.types";
 import { visitService } from "@/lib/crm.service";
 import type { StaffRole } from "@/lib/permissions";
@@ -30,6 +30,8 @@ interface Props {
   bricks: string[];
   /** overrides the role default (an Admin plans only when the company lets the Admin do field work) */
   canWrite?: boolean;
+  /** bumps when a visit starts or ends: only the visits (visited markers) are fetched again, so an unsaved plan edit is kept */
+  refreshKey?: number;
 }
 
 const STATUS_STYLE: Record<PlanStatus, string> = {
@@ -559,7 +561,7 @@ function visitedEntries(plans: WeeklyPlan[], visits: Visit[]): Set<string> {
   return done;
 }
 
-export function WeeklyPlanTab({ role, userId, customers, bricks, canWrite: canWriteProp }: Props) {
+export function WeeklyPlanTab({ role, userId, customers, bricks, canWrite: canWriteProp, refreshKey }: Props) {
   const thisWeek = currentWeekStart();
   const [weekStart, setWeekStart] = useState(thisWeek);
   const [plans, setPlans] = useState<WeeklyPlan[]>([]);
@@ -607,6 +609,26 @@ export function WeeklyPlanTab({ role, userId, customers, bricks, canWrite: canWr
   useEffect(() => {
     void load();
   }, [load]);
+
+  // a visit started or ended: refetch the week's visits only. The plans are left as they are (a visit does not change
+  // them), so RepEditor's draft rows, which reset whenever its plan object changes, are not thrown away.
+  const seenRefresh = useRef(refreshKey);
+  useEffect(() => {
+    if (seenRefresh.current === refreshKey) return;
+    seenRefresh.current = refreshKey;
+    let off = false;
+    const from = new Date(`${weekStart}T00:00:00+02:00`);
+    const to = new Date(`${addDays(weekStart, 7)}T00:00:00+02:00`);
+    visitService
+      .list(from, to)
+      .then((v) => !off && setVisits(v))
+      .catch(() => {
+        /* keep the last markers; the Refresh button reports errors */
+      });
+    return () => {
+      off = true;
+    };
+  }, [refreshKey, weekStart]);
 
   const visited = useMemo(() => visitedEntries(plans, visits), [plans, visits]);
   const editable = writes && weekStart >= thisWeek;
