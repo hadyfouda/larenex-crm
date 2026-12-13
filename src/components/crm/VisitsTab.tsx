@@ -142,12 +142,20 @@ export function VisitsTab({ customers, products, staff, refreshKey }: Props) {
     [visits, who, onlyFlagged, custById]
   );
 
-  const visitedEntries = new Set(visits.map((v) => v.plan_entry_id).filter(Boolean));
-  const visitedKeys = new Set(visits.filter((v) => v.customer_id).map((v) => `${v.user_id}|${v.customer_id}|${cairoDay(v.check_in_at)}`));
+  const visited = useMemo(
+    () => ({
+      entries: new Set(visits.map((v) => v.plan_entry_id).filter(Boolean)),
+      keys: new Set(visits.filter((v) => v.customer_id).map((v) => `${v.user_id}|${v.customer_id}|${cairoDay(v.check_in_at)}`)),
+    }),
+    [visits]
+  );
   const today = todayCairo();
-  const notVisited = planned
-    .filter((e) => e.id && !visitedEntries.has(e.id) && !visitedKeys.has(`${e.rep_id}|${e.customer_id}|${e.day}`) && (!who || e.rep_id === who))
-    .sort((x, y) => x.day.localeCompare(y.day) || (x.time_from || "").localeCompare(y.time_from || ""));
+  const notVisited = useMemo(() => {
+    const { entries: visitedEntries, keys: visitedKeys } = visited;
+    return planned
+      .filter((e) => e.id && !visitedEntries.has(e.id) && !visitedKeys.has(`${e.rep_id}|${e.customer_id}|${e.day}`) && (!who || e.rep_id === who))
+      .sort((x, y) => x.day.localeCompare(y.day) || (x.time_from || "").localeCompare(y.time_from || ""));
+  }, [visited, planned, who]);
   const doneVisits = rows.filter((r) => r.v.check_out_at);
   const avgMin = doneVisits.length ? Math.round(doneVisits.reduce((s, r) => s + visitMinutes(r.v), 0) / doneVisits.length) : 0;
   const uniqueCustomers = new Set(rows.map((r) => r.v.customer_id).filter(Boolean)).size;

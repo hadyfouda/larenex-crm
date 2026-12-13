@@ -4,6 +4,7 @@
  * Writes go through lx_plan_save (rep) and lx_plan_review (the rep's manager).
  */
 import { need, cleanError as clean } from "./supabase";
+import { cairoDateFormat } from "./dates";
 
 export type PlanStatus = "draft" | "submitted" | "approved" | "returned";
 
@@ -59,7 +60,7 @@ export const STATUS_LABEL: Record<PlanStatus, string> = {
 
 /** Today's date in Cairo as YYYY-MM-DD. */
 export function todayCairo(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date());
+  return cairoDateFormat.format(new Date());
 }
 
 const toUtc = (iso: string) => {

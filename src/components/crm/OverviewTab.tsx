@@ -12,6 +12,7 @@ import { AchievementDonut } from "./AchievementDonut";
 import { buildSalesLines, quarterOf, salesService, totals, type SalesRow, type SalesTarget } from "@/lib/sales.service";
 import { todayCairo } from "@/lib/weekly-plan.service";
 import { workingDaysBetween } from "@/lib/kpi";
+import { cairoDay as dayKey } from "@/lib/dates";
 
 interface Props {
   customers: Customer[];
@@ -21,7 +22,6 @@ interface Props {
   salesScope?: string;
 }
 
-const dayKey = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date(iso));
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 
 export function OverviewTab({ customers, products, staff, showSales, salesScope = "Your team" }: Props) {
@@ -63,10 +63,12 @@ export function OverviewTab({ customers, products, staff, showSales, salesScope 
   }, [load]);
 
   const custById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);
-  const list = customers.filter((c) => c.active);
-  const active = list.filter((c) => c.monthly_target > 0);
+  const list = useMemo(() => customers.filter((c) => c.active), [customers]);
+  const active = useMemo(() => list.filter((c) => c.monthly_target > 0), [list]);
 
   const k = useMemo(() => {
+    // each visit's Cairo day, computed once
+    const vDay = visits.map((v) => dayKey(v.check_in_at));
     const perCustomer = new Map<string, number>();
     for (const v of visits) if (v.customer_id) perCustomer.set(v.customer_id, (perCustomer.get(v.customer_id) || 0) + 1);
     // coverage: customers visited at least once; frequency: customers that got all their monthly target visits
@@ -79,10 +81,13 @@ export function OverviewTab({ customers, products, staff, showSales, salesScope 
     const repCount = Math.max(1, new Set([...staff.filter((s) => s.active && s.role === "Medical Rep").map((s) => s.user_id), ...visits.map((v) => v.user_id)]).size);
     const callRate = workDays ? visits.length / workDays / repCount : 0;
     const flagged = visits.filter((v) => visitFlags(v, v.customer_id ? custById.get(v.customer_id) : undefined).length).length;
-    const fieldDays = new Set(visits.map((v) => `${v.user_id}|${dayKey(v.check_in_at)}`)).size;
+    const fieldDays = new Set(visits.map((v, i) => `${v.user_id}|${vDay[i]}`)).size;
 
     // plan vs actual this week (planned customer entries that already have a visit)
-    const weekVisits = new Set(visits.filter((v) => v.customer_id).map((v) => `${v.user_id}|${v.customer_id}|${dayKey(v.check_in_at)}`));
+    const weekVisits = new Set<string>();
+    visits.forEach((v, i) => {
+      if (v.customer_id) weekVisits.add(`${v.user_id}|${v.customer_id}|${vDay[i]}`);
+    });
     const byEntry = new Set(visits.map((v) => v.plan_entry_id).filter(Boolean));
     let planned = 0;
     let done = 0;
@@ -99,24 +104,25 @@ export function OverviewTab({ customers, products, staff, showSales, salesScope 
 
     // per rep
     const reps = new Map<string, { name: string; visits: number; days: Set<string>; customers: Set<string>; flagged: number; joint: number }>();
-    for (const v of visits) {
+    visits.forEach((v, i) => {
       const r = reps.get(v.user_id) || { name: v.staff_name, visits: 0, days: new Set<string>(), customers: new Set<string>(), flagged: 0, joint: 0 };
       r.visits += 1;
-      r.days.add(dayKey(v.check_in_at));
+      r.days.add(vDay[i]);
       if (v.customer_id) r.customers.add(v.customer_id);
       if (visitFlags(v, v.customer_id ? custById.get(v.customer_id) : undefined).length) r.flagged += 1;
       if (v.joint_with) r.joint += 1;
       reps.set(v.user_id, r);
-    }
+    });
     for (const s of staff) if (s.active && s.role === "Medical Rep" && !reps.has(s.user_id)) reps.set(s.user_id, { name: s.display_name, visits: 0, days: new Set(), customers: new Set(), flagged: 0, joint: 0 });
 
     // visits per day
     const perDay = new Map<string, number>();
-    for (const v of visits) perDay.set(dayKey(v.check_in_at), (perDay.get(dayKey(v.check_in_at)) || 0) + 1);
+    for (const d of vDay) perDay.set(d, (perDay.get(d) || 0) + 1);
     const now = new Date();
+    const localDay = new Intl.DateTimeFormat("en-CA");
     const series = Array.from({ length: now.getDate() }, (_, i) => {
       const d = new Date(now.getFullYear(), now.getMonth(), i + 1);
-      const key = new Intl.DateTimeFormat("en-CA").format(d);
+      const key = localDay.format(d);
       return { day: String(i + 1), visits: perDay.get(key) || 0 };
     });
 

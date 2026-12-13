@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { Customer, Visit } from "@/lib/crm.types";
 import { visitService } from "@/lib/crm.service";
+import { cairoDay } from "@/lib/dates";
 import type { StaffRole } from "@/lib/permissions";
 import { can } from "@/lib/permissions";
 import {
@@ -140,6 +141,9 @@ interface Draft extends PlanEntry {
 let keySeq = 0;
 const newKey = () => `k${++keySeq}`;
 
+/** Read-only calendar entries of a saved plan. */
+const toCalEntries = (entries: PlanEntry[]) => entries.map((e, i) => ({ ...e, key: e.id || `r${i}` }));
+
 function RepEditor({
   weekStart,
   plan,
@@ -163,6 +167,7 @@ function RepEditor({
   const [rows, setRows] = useState<Draft[]>([]);
   const [busy, setBusy] = useState(false);
   const days = useMemo(() => weekDays(weekStart), [weekStart]);
+  const planCalEntries = useMemo(() => (plan ? toCalEntries(plan.entries) : []), [plan]);
 
   const brickChoices = useMemo(
     () => (bricks.length ? bricks : [...new Set(customers.map((a) => a.brick))]).slice().sort(),
@@ -248,7 +253,7 @@ function RepEditor({
             {view === "calendar" ? (
               <PlanCalendar
                 weekStart={weekStart}
-                entries={plan.entries.map((e, i) => ({ ...e, key: e.id || `r${i}` }))}
+                entries={planCalEntries}
                 customers={customers}
                 bricks={brickChoices}
                 editable={false}
@@ -422,6 +427,14 @@ function RepEditor({
 
 // ---------------------------------------------------------------- managers: review the plans of their reps
 
+const NO_BRICKS: string[] = [];
+
+/** One team plan's calendar, with its entries memoized so the calendar's own memos keep their cache. */
+function ReadOnlyPlanCalendar({ plan, customers, visited }: { plan: WeeklyPlan; customers: Customer[]; visited: Set<string> }) {
+  const entries = useMemo(() => toCalEntries(plan.entries), [plan.entries]);
+  return <PlanCalendar weekStart={plan.week_start} entries={entries} customers={customers} bricks={NO_BRICKS} editable={false} visited={visited} />;
+}
+
 function TeamPlans({
   plans,
   canReview,
@@ -492,14 +505,7 @@ function TeamPlans({
             <StatusPill status={p.status} />
           </div>
           {view === "calendar" ? (
-            <PlanCalendar
-              weekStart={p.week_start}
-              entries={p.entries.map((e, i) => ({ ...e, key: e.id || `r${i}` }))}
-              customers={customers}
-              bricks={[]}
-              editable={false}
-              visited={visited}
-            />
+            <ReadOnlyPlanCalendar plan={p} customers={customers} visited={visited} />
           ) : (
             <DaysList plan={p} visited={visited} />
           )}
@@ -549,8 +555,7 @@ function TeamPlans({
 function visitedEntries(plans: WeeklyPlan[], visits: Visit[]): Set<string> {
   const done = new Set<string>();
   const byEntry = new Set(visits.map((v) => v.plan_entry_id).filter(Boolean) as string[]);
-  const dayOf = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date(iso));
-  const byKey = new Set(visits.filter((v) => v.customer_id).map((v) => `${v.user_id}|${v.customer_id}|${dayOf(v.check_in_at)}`));
+  const byKey = new Set(visits.filter((v) => v.customer_id).map((v) => `${v.user_id}|${v.customer_id}|${cairoDay(v.check_in_at)}`));
   for (const p of plans)
     for (const e of p.entries) {
       if (!e.id) continue;
