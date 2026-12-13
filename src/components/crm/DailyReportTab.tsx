@@ -61,7 +61,10 @@ export function DailyReportTab({ userId, role, customers, products, staff, canTr
     setLoading(true);
     try {
       const from = new Date(`${day}T00:00:00`);
-      const [plans, vs] = await Promise.all([weeklyPlanService.list(weekStartOf(day)), visitService.list(from, new Date(from.getTime() + 86_400_000))]);
+      const [plans, vs] = await Promise.all([
+        weeklyPlanService.list(weekStartOf(day), undefined, { repId: who }),
+        visitService.list(from, new Date(from.getTime() + 86_400_000), { userId: who }),
+      ]);
       setEntries(
         plans
           .filter((p) => p.rep_id === who && p.status !== "draft" && p.status !== "returned")
@@ -308,7 +311,7 @@ function TransferDialog({
       const b = monthEnd(month);
       const from = new Date(`${a}T00:00:00`);
       const to = new Date(`${addDays(b, 1)}T00:00:00`);
-      const [plans, vs] = await Promise.all([weeklyPlanService.list(weekStartOf(a), weekStartOf(b)), visitService.list(from, to)]);
+      const [plans, vs] = await Promise.all([weeklyPlanService.list(weekStartOf(a), weekStartOf(b), { repId: userId }), visitService.list(from, to, { userId })]);
       const mine = plans
         .filter((p) => p.rep_id === userId && p.status !== "draft" && p.status !== "returned")
         .flatMap((p) => p.entries.filter((e) => e.id && e.day >= a && e.day <= b).map((e) => ({ ...e, id: e.id!, rep_id: p.rep_id, rep_name: p.rep_name })));

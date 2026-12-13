@@ -250,6 +250,15 @@ function Workspace({ user }: { user: StaffUser }) {
     void load();
   }, [load]);
 
+  // a saved customer replaces its row (or joins the list, kept in name order) instead of reloading all master data
+  const upsertCustomer = useCallback((saved: Customer) => {
+    setCustomers((prev) => {
+      const rest = prev.filter((c) => c.id !== saved.id);
+      const at = rest.findIndex((c) => c.name.localeCompare(saved.name) > 0);
+      return at < 0 ? [...rest, saved] : [...rest.slice(0, at), saved, ...rest.slice(at)];
+    });
+  }, []);
+
   // platform admin: open a company (support mode for a client company, plain view for their own)
   const openCompany = async (companyId: string) => {
     if (companyId === user.homeCompanyId) {
@@ -427,7 +436,7 @@ function Workspace({ user }: { user: StaffUser }) {
           {!activeTab && <div className="py-16 text-center text-sm text-muted-foreground">Your role has no screens yet. Contact your Admin.</div>}
           {activeTab === "overview" && <OverviewTab key={visitTick} customers={customers} products={products} staff={staff} showSales={canDo("view_sales")} salesScope={role === "Medical Rep" ? "All your lines" : "Your team"} />}
           {activeTab === "customers" && (
-            <CustomersTab customers={customers} products={products} bricks={workBricks} canEdit={can(role, "edit_customers")} canResetLocation={role === "Admin"} onGoSetup={() => selectTab("setup")} onChanged={() => void load()} />
+            <CustomersTab customers={customers} products={products} bricks={workBricks} canEdit={can(role, "edit_customers")} canResetLocation={role === "Admin"} onGoSetup={() => selectTab("setup")} onChanged={upsertCustomer} />
           )}
           {activeTab === "plan" && <WeeklyPlanTab key={`${visitTick}-${adminFieldWork}`} role={role} userId={user.id} customers={customers} bricks={workBricks} canWrite={canDo("write_weekly_plan")} />}
           {activeTab === "daily" && (

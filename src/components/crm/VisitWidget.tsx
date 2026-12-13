@@ -133,7 +133,7 @@ export function VisitWidget({ userId, isRep, customers, products, staff, manager
     setOpen(true);
     if (isRep) {
       try {
-        const plans = await weeklyPlanService.list(currentWeekStart());
+        const plans = await weeklyPlanService.list(currentWeekStart(), undefined, { repId: userId });
         const today = todayCairo();
         setTodayPlan((plans.find((p) => p.rep_id === userId)?.entries || []).filter((e) => e.day === today && e.customer_id));
       } catch {
@@ -181,7 +181,7 @@ export function VisitWidget({ userId, isRep, customers, products, staff, manager
     setOpen(true);
     if (isRep) {
       try {
-        const moves = await sampleService.moves();
+        const moves = await sampleService.moves({ repId: userId });
         setBalance(sampleBalances(moves.filter((m) => m.rep_id === userId)).get(userId) || new Map());
       } catch {
         setBalance(new Map());

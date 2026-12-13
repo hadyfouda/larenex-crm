@@ -98,10 +98,11 @@ export const hhmm = (t: string | null) => (t ? t.slice(0, 5) : "");
 // ---------------------------------------------------------------- service
 
 export const weeklyPlanService = {
-  /** Plans of one week that the signed-in user may see. */
-  async list(weekStart: string, untilWeekStart?: string): Promise<WeeklyPlan[]> {
+  /** Plans of one week (or weekStart..untilWeekStart) that the signed-in user may see; opts.repId: only that rep's plans. */
+  async list(weekStart: string, untilWeekStart?: string, opts: { repId?: string } = {}): Promise<WeeklyPlan[]> {
     let q = need().from("lx_weekly_plans").select("*, lx_plan_entries(*)");
     q = untilWeekStart ? q.gte("week_start", weekStart).lte("week_start", untilWeekStart) : q.eq("week_start", weekStart);
+    if (opts.repId) q = q.eq("rep_id", opts.repId);
     const { data, error } = await q.order("rep_name");
     if (error) throw new Error(clean(error.message));
     return (data || []).map((p: any) => ({
