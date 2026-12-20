@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import * as XLSX from "xlsx";
+import { loadXlsx } from "@/lib/xlsx";
 import { toast } from "sonner";
 import { Download, MapPin, Pencil, Phone, Plus, RefreshCw, Search, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -130,7 +130,7 @@ export function CustomersTab({ customers, products, bricks, canEdit, canResetLoc
     }
   };
 
-  const exportXlsx = () => {
+  const exportXlsx = async () => {
     const rows = shown.map((c) => ({
       Name: c.name,
       Type: CUSTOMER_TYPE_LABEL[c.customer_type],
@@ -144,6 +144,7 @@ export function CustomersTab({ customers, products, bricks, canEdit, canResetLoc
       "Last visit": stats.get(c.id)?.last ? new Date(stats.get(c.id)!.last!).toLocaleDateString("en-GB") : "",
       Active: c.active ? "Yes" : "No",
     }));
+    const XLSX = await loadXlsx();
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "Customers");
     XLSX.writeFile(wb, `larenex-customers-${new Date().toISOString().slice(0, 10)}.xlsx`);

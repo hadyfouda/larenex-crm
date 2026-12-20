@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import * as XLSX from "xlsx";
+import { loadXlsx } from "@/lib/xlsx";
 import { toast } from "sonner";
 import { AlertTriangle, CalendarClock, Download, MapPin, RefreshCw, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -152,7 +152,7 @@ export function VisitsTab({ customers, products, staff, refreshKey }: Props) {
   const avgMin = doneVisits.length ? Math.round(doneVisits.reduce((s, r) => s + visitMinutes(r.v), 0) / doneVisits.length) : 0;
   const uniqueCustomers = new Set(rows.map((r) => r.v.customer_id).filter(Boolean)).size;
 
-  const exportXlsx = () => {
+  const exportXlsx = async () => {
     const data = rows.map(({ v, flags }) => ({
       Date: new Date(v.check_in_at).toLocaleDateString("en-GB"),
       "Check-in": new Date(v.check_in_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
@@ -177,6 +177,7 @@ export function VisitsTab({ customers, products, staff, refreshKey }: Props) {
       "GPS flags": flags.join("; "),
       "Check-in map": mapsLink(v.check_in_lat, v.check_in_lng) || "",
     }));
+    const XLSX = await loadXlsx();
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), "Visits");
     XLSX.writeFile(wb, `larenex-visits-${period}-${new Date().toISOString().slice(0, 10)}.xlsx`);

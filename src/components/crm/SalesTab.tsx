@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import * as XLSX from "xlsx";
+import { loadXlsx } from "@/lib/xlsx";
 import { ChevronLeft, ChevronRight, Download, FileSpreadsheet, RefreshCw, Target, TrendingUp, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -105,7 +105,7 @@ export function SalesTab({ userId, role, staff, products, lines, canImport }: Pr
   const periodText = period === "month" ? monthLabel(month) : period === "quarter" ? `Q${quarterNo(month)} ${year} (${shortMonth(qFrom)}–${shortMonth(qTo)})` : `Jan–${shortMonth(month)} ${year}`;
   const who = isRep ? "All your products" : repFilter === "all" ? "Your team" : names.get(repFilter) || "Rep";
 
-  const exportExcel = () => {
+  const exportExcel = async () => {
     const data = byProduct.map((p) => ({
       "Product code": p.code,
       "Product name": p.name,
@@ -113,6 +113,7 @@ export function SalesTab({ userId, role, staff, products, lines, canImport }: Pr
       "Sales units": Number(p.sales_units.toFixed(2)),
       Ratio: Number(ratio(p.sales_units, p.target_units).toFixed(2)),
     }));
+    const XLSX = await loadXlsx();
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), "Sales");
     XLSX.writeFile(wb, `larenex-sales-${range[0].slice(0, 7)}_${range[1].slice(0, 7)}.xlsx`);
@@ -365,7 +366,7 @@ function ImportDialog({ open, onOpenChange, staff, defaultMonth, onDone }: { ope
               <b>{parsed.rows.length}</b> product rows{parsed.hasRepColumn ? ` · ${new Set(parsed.rows.map((r) => String(r.rep_email || "").toLowerCase())).size} reps` : ""} · {num(t.sales_units, 2)} sales units
             </div>
           )}
-          <button type="button" onClick={downloadSalesTemplate} className="text-xs font-semibold text-primary underline cursor-pointer">
+          <button type="button" onClick={() => void downloadSalesTemplate()} className="text-xs font-semibold text-primary underline cursor-pointer">
             Download a template
           </button>
         </div>
@@ -559,7 +560,7 @@ function TargetsDialog({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs">
-          <button type="button" className="font-semibold text-primary underline cursor-pointer" onClick={() => downloadTargetsTemplate(reps, products, lines, `Q${quarter}-${year}`, saved)}>
+          <button type="button" className="font-semibold text-primary underline cursor-pointer" onClick={() => void downloadTargetsTemplate(reps, products, lines, `Q${quarter}-${year}`, saved)}>
             Download this sheet
           </button>
           <label className="flex cursor-pointer items-center gap-1.5 font-semibold text-primary underline">
