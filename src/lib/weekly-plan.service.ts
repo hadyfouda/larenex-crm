@@ -98,6 +98,8 @@ export const hhmm = (t: string | null) => (t ? t.slice(0, 5) : "");
 
 // ---------------------------------------------------------------- service
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export const weeklyPlanService = {
   /** Plans of one week that the signed-in user may see. */
   async list(weekStart: string, untilWeekStart?: string): Promise<WeeklyPlan[]> {
@@ -126,7 +128,10 @@ export const weeklyPlanService = {
   },
 
   async save(weekStart: string, entries: PlanEntry[], submit: boolean): Promise<void> {
+    // an entry loaded from the database keeps its id, so it is updated in place
+    // (visits made against it keep their link); entries without an id are added
     const payload = entries.map((e) => ({
+      ...(e.id && UUID_RE.test(e.id) ? { id: e.id } : {}),
       day: e.day,
       brick: e.brick,
       customer_id: e.customer_id || "",
