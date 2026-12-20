@@ -3,6 +3,7 @@
  * visit and activity decisions go through database functions.
  */
 import { need, cleanError } from "./supabase";
+import { fetchAll } from "./fetch-all";
 import type { Activity, ActivityStatus, Brick, Customer, Line, Product, SampleMove, StaffLite, Visit, VisitOutcome } from "./crm.types";
 
 const fail = (error: { message?: string } | null) => {
@@ -171,7 +172,7 @@ export const setupService = {
 
 export const customerService = {
   async list(): Promise<Customer[]> {
-    const { data, error } = await need().from("lx_customers").select("*").order("name").limit(10000);
+    const { data, error } = await fetchAll((f, t) => need().from("lx_customers").select("*").order("name").order("id").range(f, t));
     fail(error);
     return (data as Customer[]) || [];
   },
@@ -257,13 +258,16 @@ export const visitService = {
 
   /** Visits that started in [from, to). */
   async list(from: Date, to: Date): Promise<Visit[]> {
-    const { data, error } = await need()
-      .from("lx_visits")
-      .select("*")
-      .gte("check_in_at", from.toISOString())
-      .lt("check_in_at", to.toISOString())
-      .order("check_in_at", { ascending: false })
-      .limit(10000);
+    const { data, error } = await fetchAll((f, t) =>
+      need()
+        .from("lx_visits")
+        .select("*")
+        .gte("check_in_at", from.toISOString())
+        .lt("check_in_at", to.toISOString())
+        .order("check_in_at", { ascending: false })
+        .order("id")
+        .range(f, t)
+    );
     fail(error);
     return (data as Visit[]) || [];
   },
@@ -273,7 +277,7 @@ export const visitService = {
 
 export const sampleService = {
   async moves(): Promise<SampleMove[]> {
-    const { data, error } = await need().from("lx_sample_ledger").select("*").order("created_at", { ascending: false }).limit(10000);
+    const { data, error } = await fetchAll((f, t) => need().from("lx_sample_ledger").select("*").order("created_at", { ascending: false }).order("id").range(f, t));
     fail(error);
     return (data as SampleMove[]) || [];
   },
@@ -305,7 +309,7 @@ export function sampleBalances(moves: SampleMove[]): Map<string, Map<string, num
 
 export const activityService = {
   async list(): Promise<Activity[]> {
-    const { data, error } = await need().from("lx_activities").select("*").order("planned_date", { ascending: false }).limit(5000);
+    const { data, error } = await fetchAll((f, t) => need().from("lx_activities").select("*").order("planned_date", { ascending: false }).order("id").range(f, t));
     fail(error);
     return (data as Activity[]) || [];
   },
