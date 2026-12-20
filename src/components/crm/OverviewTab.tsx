@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { RefreshCw } from "lucide-react";
@@ -19,12 +19,14 @@ interface Props {
   staff: StaffLite[];
   showSales?: boolean;
   salesScope?: string;
+  /** bumps when a visit starts or ends: only the visits are fetched again */
+  refreshKey?: number;
 }
 
 const dayKey = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date(iso));
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 
-export function OverviewTab({ customers, products, staff, showSales, salesScope = "Your team" }: Props) {
+export function OverviewTab({ customers, products, staff, showSales, salesScope = "Your team", refreshKey }: Props) {
   const [visits, setVisits] = useState<Visit[]>([]);
   const [salesRaw, setSalesRaw] = useState<{ s: SalesRow[]; t: SalesTarget[] }>({ s: [], t: [] });
   const sales = useMemo(() => buildSalesLines(salesRaw.s, salesRaw.t, products), [salesRaw, products]);
@@ -61,6 +63,24 @@ export function OverviewTab({ customers, products, staff, showSales, salesScope 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // a visit started or ended: refresh this month's visits only (plans and sales do not change)
+  const seenRefresh = useRef(refreshKey);
+  useEffect(() => {
+    if (seenRefresh.current === refreshKey) return;
+    seenRefresh.current = refreshKey;
+    let off = false;
+    const now = new Date();
+    visitService
+      .list(new Date(now.getFullYear(), now.getMonth(), 1), new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))
+      .then((v) => !off && setVisits(v))
+      .catch(() => {
+        /* keep the last numbers; the Refresh button reports errors */
+      });
+    return () => {
+      off = true;
+    };
+  }, [refreshKey]);
 
   const custById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);
   const list = customers.filter((c) => c.active);
