@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import logo from "@/assets/larenex-logo.png";
+import logo from "@/assets/larenex-logo-small.png";
 
 export interface SidebarItem {
   id: string;
@@ -210,7 +210,7 @@ export function AppSidebar({ items, activeId, onSelect, mobileOpen, onMobileClos
           style={{ paddingTop: "env(safe-area-inset-top, 0px)", paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
         >
           <div className="flex items-center justify-between border-b px-4 py-3">
-            <img src={logo} alt="Larenex CRM" className="h-7 w-auto" />
+            <img src={logo} alt="Larenex CRM by foudio" className="h-10 w-auto" />
             <button
               type="button"
               onClick={onMobileClose}

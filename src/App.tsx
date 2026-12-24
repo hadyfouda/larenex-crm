@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import logo from "@/assets/larenex-logo.png";
+import logoSmall from "@/assets/larenex-logo-small.png";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { staffAuthService, type StaffUser } from "@/lib/staff-auth.service";
 import { can, type Capability } from "@/lib/permissions";
@@ -351,7 +352,7 @@ function Workspace({ user }: { user: StaffUser }) {
             >
               <Menu className="size-5" />
             </button>
-            <img src={logo} alt="Larenex CRM" className="h-8 sm:h-10 w-auto shrink-0 object-contain" />
+            <img src={logoSmall} alt="Larenex CRM by foudio" className="h-10 sm:h-12 w-auto shrink-0 object-contain" />
             {!inPlatform && companyLogo ? (
               <div className="flex min-w-0 shrink items-center gap-2 overflow-hidden border-l pl-2 sm:pl-3">
                 <img src={companyLogo} alt={companyName} title={companyName} className="h-8 sm:h-9 min-w-0 max-w-full sm:max-w-[160px] w-auto object-contain object-left" />
@@ -481,7 +482,7 @@ function SpaceChooser({ name, companyName, companyLogo, onPick, onSignOut }: { n
     <div className="min-h-screen bg-background flex items-center justify-center p-6" dir="ltr">
       <div className="w-full max-w-2xl space-y-6">
         <div className="text-center space-y-2">
-          <img src={logo} alt="Larenex CRM" className="mx-auto h-16 w-auto" />
+          <img src={logo} alt="Larenex CRM by foudio" className="mx-auto h-24 w-auto" />
           <h1 className="text-xl font-black tracking-tight">Welcome, {name.split(" ")[0]}</h1>
           <p className="text-sm text-muted-foreground">Where do you want to work?</p>
         </div>
@@ -514,7 +515,7 @@ function NotConfigured() {
   return (
     <div className="min-h-screen flex items-center justify-center p-6">
       <div className="max-w-md space-y-4 rounded-2xl border bg-card p-6 text-center shadow-sm">
-        <img src={logo} alt="Larenex CRM" className="mx-auto h-20 w-auto" />
+        <img src={logo} alt="Larenex CRM by foudio" className="mx-auto h-28 w-auto" />
         <h1 className="text-lg font-black">Connect Larenex to its database</h1>
         <p className="text-xs text-muted-foreground">
           Create a Supabase project, run the migration in <code>supabase/migrations</code>, then copy <code>.env.example</code> to <code>.env.local</code> and set{" "}

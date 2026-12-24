@@ -71,7 +71,7 @@ export function CorporateLoginScreen({ onSuccess, language = "en", subtitle }: C
       <div className="w-full max-w-md mx-auto my-auto py-6">
         <div className="text-center space-y-3 mb-6">
           <div className="mx-auto flex items-center justify-center">
-            <img src={systemLogo} alt="Larenex CRM" className="h-24 sm:h-28 w-auto object-contain" />
+            <img src={systemLogo} alt="Larenex CRM by foudio" className="h-30 sm:h-36 w-auto object-contain" />
           </div>
           <p className="text-xs text-muted-foreground font-medium">{subtitle || "Pharma field force CRM: customers, plans, visits"}</p>
         </div>
